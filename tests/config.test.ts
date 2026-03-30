@@ -1,0 +1,85 @@
+import { describe, it, expect } from 'vitest';
+import { XidentConfig } from '../src/config.js';
+
+describe('XidentConfig', () => {
+  it('should create with valid API key', () => {
+    const config = new XidentConfig('sk_test_abc123');
+    expect(config.apiKey).toBe('sk_test_abc123');
+    expect(config.baseUrl).toBe('https://api.xident.io');
+    expect(config.timeout).toBe(30_000);
+    expect(config.maxRetries).toBe(3);
+  });
+
+  it('should throw on empty API key', () => {
+    expect(() => new XidentConfig('')).toThrow('API key cannot be empty');
+  });
+
+  it('should accept custom base URL', () => {
+    const config = new XidentConfig('sk_test_abc', { baseUrl: 'https://custom.api.io' });
+    expect(config.baseUrl).toBe('https://custom.api.io');
+  });
+
+  it('should strip trailing slashes from base URL', () => {
+    const config = new XidentConfig('sk_test_abc', { baseUrl: 'https://api.xident.io///' });
+    expect(config.baseUrl).toBe('https://api.xident.io');
+  });
+
+  it('should accept custom timeout', () => {
+    const config = new XidentConfig('sk_test_abc', { timeout: 60_000 });
+    expect(config.timeout).toBe(60_000);
+  });
+
+  it('should enforce minimum timeout of 1', () => {
+    const config = new XidentConfig('sk_test_abc', { timeout: -5 });
+    expect(config.timeout).toBe(1);
+  });
+
+  it('should accept custom maxRetries', () => {
+    const config = new XidentConfig('sk_test_abc', { maxRetries: 5 });
+    expect(config.maxRetries).toBe(5);
+  });
+
+  it('should enforce minimum maxRetries of 0', () => {
+    const config = new XidentConfig('sk_test_abc', { maxRetries: -1 });
+    expect(config.maxRetries).toBe(0);
+  });
+
+  it('should accept custom headers', () => {
+    const config = new XidentConfig('sk_test_abc', {
+      headers: { 'X-Custom': 'value' },
+    });
+    expect(config.headers).toEqual({ 'X-Custom': 'value' });
+  });
+
+  it('should freeze headers to prevent mutation', () => {
+    const config = new XidentConfig('sk_test_abc', {
+      headers: { 'X-Custom': 'value' },
+    });
+    expect(() => {
+      (config.headers as Record<string, string>)['X-New'] = 'bad';
+    }).toThrow();
+  });
+
+  it('should compute apiUrl correctly', () => {
+    const config = new XidentConfig('sk_test_abc', { baseUrl: 'https://api.xident.io' });
+    expect(config.apiUrl).toBe('https://api.xident.io/verify/v1');
+  });
+
+  it('should compute userAgent with SDK and Node version', () => {
+    const config = new XidentConfig('sk_test_abc');
+    expect(config.userAgent).toMatch(/^Xident-Node\/1\.0\.0 Node\/v/);
+  });
+
+  it('should expose SDK_VERSION as a static constant', () => {
+    expect(XidentConfig.SDK_VERSION).toBe('1.0.0');
+  });
+
+  it('should expose API_VERSION as a static constant', () => {
+    expect(XidentConfig.API_VERSION).toBe('verify/v1');
+  });
+
+  it('should default headers to empty object', () => {
+    const config = new XidentConfig('sk_test_abc');
+    expect(config.headers).toEqual({});
+  });
+});
