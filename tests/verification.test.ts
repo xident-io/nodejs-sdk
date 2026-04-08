@@ -98,7 +98,7 @@ describe('Verification', () => {
       await client.verification.getResult('tok/with+special&chars');
 
       expect(mock.lastRequest?.url).toContain(
-        '/verify/v1/status/tok%2Fwith%2Bspecial%26chars',
+        '/verify/v1/result/tok%2Fwith%2Bspecial%26chars',
       );
     });
 
@@ -119,7 +119,7 @@ describe('Verification', () => {
       const client = createClient(mock);
       await client.verification.getResult('tok_abc');
 
-      expect(mock.lastRequest?.url).toContain('/verify/v1/status/tok_abc');
+      expect(mock.lastRequest?.url).toContain('/verify/v1/result/tok_abc');
       expect(mock.lastRequest?.method).toBe('GET');
     });
   });
