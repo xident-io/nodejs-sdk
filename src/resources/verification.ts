@@ -20,10 +20,6 @@ export interface InitParams {
   locale?: string;
   /** Arbitrary metadata string (max 500 chars). */
   metadata?: string;
-  /** Liveness challenge difficulty ("easy", "medium", "hard"). */
-  liveness_difficulty?: string;
-  /** Verification purpose for display to the user. */
-  purpose?: string;
 }
 
 /**
@@ -53,7 +49,7 @@ export class Verification {
     if (!token) {
       throw new Error('Token cannot be empty');
     }
-    const response = await this.http.get(`/status/${encodeURIComponent(token)}`);
+    const response = await this.http.get(`/result/${encodeURIComponent(token)}`);
     return SessionResult.fromObject(response.data ?? {});
   }
 }

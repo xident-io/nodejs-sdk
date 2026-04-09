@@ -1,6 +1,6 @@
 # @xident/node
 
-Official Node.js SDK for [Xident](https://xident.io) age and identity verification.
+Official Node.js SDK for [Xident](https://xident.io) age and identity verification. Try it live at [demo.xident.io](https://demo.xident.io).
 
 **Zero runtime dependencies. TypeScript strict. Native fetch (Node 18+). Dual ESM+CJS.**
 
@@ -63,8 +63,6 @@ const init = await xident.verification.init({
   theme: 'dark',          // "light" or "dark"
   locale: 'de',           // widget language
   metadata: '...',        // arbitrary string (max 500 chars)
-  liveness_difficulty: 'medium',  // "easy", "medium", "hard"
-  purpose: 'Age verification',    // displayed to user
 });
 
 // init.token     — short-lived init token (10 min)

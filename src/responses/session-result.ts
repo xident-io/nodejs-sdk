@@ -17,7 +17,6 @@ export class SessionResult {
   readonly countryCode: string | null;
   readonly regime: string | null;
   readonly minAge: number | null;
-  readonly purpose: string | null;
   readonly externalUserId: string | null;
   readonly requiredMethods: string[] | null;
   readonly remainingAttempts: number | null;
@@ -37,7 +36,6 @@ export class SessionResult {
     countryCode: string | null;
     regime: string | null;
     minAge: number | null;
-    purpose: string | null;
     externalUserId: string | null;
     requiredMethods: string[] | null;
     remainingAttempts: number | null;
@@ -56,7 +54,6 @@ export class SessionResult {
     this.countryCode = data.countryCode;
     this.regime = data.regime;
     this.minAge = data.minAge;
-    this.purpose = data.purpose;
     this.externalUserId = data.externalUserId;
     this.requiredMethods = data.requiredMethods;
     this.remainingAttempts = data.remainingAttempts;
@@ -123,7 +120,6 @@ export class SessionResult {
       countryCode: (data['country_code'] as string) ?? null,
       regime: (data['regime'] as string) ?? null,
       minAge: data['min_age'] != null ? Number(data['min_age']) : null,
-      purpose: (data['purpose'] as string) ?? null,
       externalUserId: (data['external_user_id'] as string) ?? null,
       requiredMethods: (data['required_methods'] as string[]) ?? null,
       remainingAttempts:

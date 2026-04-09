@@ -41,8 +41,6 @@ describe('Verification', () => {
         theme: 'dark',
         locale: 'de',
         metadata: 'my-data',
-        liveness_difficulty: 'hard',
-        purpose: 'Age verification for alcohol purchase',
       });
 
       const body = JSON.parse(mock.lastRequest?.body ?? '{}');
@@ -54,8 +52,6 @@ describe('Verification', () => {
       expect(body.theme).toBe('dark');
       expect(body.locale).toBe('de');
       expect(body.metadata).toBe('my-data');
-      expect(body.liveness_difficulty).toBe('hard');
-      expect(body.purpose).toBe('Age verification for alcohol purchase');
     });
 
     it('should POST to the correct URL', async () => {

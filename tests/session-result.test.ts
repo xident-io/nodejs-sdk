@@ -16,7 +16,6 @@ describe('SessionResult', () => {
         country_code: 'DE',
         regime: '18',
         min_age: 18,
-        purpose: 'Age verification',
         external_user_id: 'user_456',
         required_methods: ['liveness', 'age'],
         remaining_attempts: 2,
@@ -36,7 +35,6 @@ describe('SessionResult', () => {
       expect(result.countryCode).toBe('DE');
       expect(result.regime).toBe('18');
       expect(result.minAge).toBe(18);
-      expect(result.purpose).toBe('Age verification');
       expect(result.externalUserId).toBe('user_456');
       expect(result.requiredMethods).toEqual(['liveness', 'age']);
       expect(result.remainingAttempts).toBe(2);
