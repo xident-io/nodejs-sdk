@@ -1,0 +1,334 @@
+/** Options passed to the Xident client constructor. */
+interface XidentOptions {
+    /** API base URL. Defaults to https://api.xident.io */
+    baseUrl?: string;
+    /** Request timeout in milliseconds. Defaults to 30000 (30s). */
+    timeout?: number;
+    /** Maximum number of retries on 5xx and network errors. Defaults to 3. */
+    maxRetries?: number;
+    /** Extra headers to send with every request. */
+    headers?: Record<string, string>;
+}
+/**
+ * Immutable SDK configuration. Created once from constructor options.
+ *
+ * Mirrors the PHP SDK's Config class — readonly, validated at construction time.
+ */
+declare class XidentConfig {
+    static readonly SDK_VERSION: "1.0.0";
+    static readonly API_VERSION: "verify/v1";
+    readonly apiKey: string;
+    readonly baseUrl: string;
+    readonly timeout: number;
+    readonly maxRetries: number;
+    readonly headers: Readonly<Record<string, string>>;
+    constructor(apiKey: string, options?: XidentOptions);
+    /** Full API URL (base + version prefix). */
+    get apiUrl(): string;
+    /** User-Agent header value. */
+    get userAgent(): string;
+}
+
+/**
+ * Injectable transport function signature.
+ *
+ * Matches the native fetch signature so the real fetch works as a drop-in,
+ * but allows test mocks with pre-canned responses.
+ */
+type Transport = (url: string, init: RequestInit) => Promise<Response>;
+/** Parsed API response envelope. */
+interface ApiEnvelope {
+    success: boolean;
+    data?: Record<string, unknown>;
+    error?: {
+        code: string;
+        message: string;
+    };
+    meta?: {
+        request_id?: string;
+        timestamp?: string;
+    };
+}
+/**
+ * HTTP transport layer using native fetch (Node 18+).
+ *
+ * Not part of the public API. Use Xident client instead.
+ */
+declare class HttpClient {
+    private readonly config;
+    private readonly transport;
+    constructor(config: XidentConfig, transport?: Transport);
+    get(path: string, queryParams?: Record<string, string | number>): Promise<ApiEnvelope>;
+    post(path: string, body?: Record<string, unknown>): Promise<ApiEnvelope>;
+    patch(path: string, body?: Record<string, unknown>): Promise<ApiEnvelope>;
+    delete(path: string): Promise<ApiEnvelope>;
+    private request;
+    private buildUrl;
+    private buildHeaders;
+    private executeWithRetry;
+    private parseEnvelope;
+    private throwError;
+    /** Exponential backoff: 1000ms, 2000ms, 4000ms + jitter */
+    private retryDelayMs;
+    private sleep;
+}
+
+/**
+ * Result of creating an init token.
+ *
+ * Contains the token and the full URL to redirect the user to for verification.
+ */
+declare class InitResult {
+    /** Short-lived init token (xit_ prefixed, 10-minute TTL). */
+    readonly token: string;
+    /** Full verification URL — redirect the user here. */
+    readonly verifyUrl: string;
+    private constructor();
+    static fromObject(data: Record<string, unknown>): InitResult;
+}
+
+/**
+ * Verification session lifecycle states.
+ *
+ * Mirrors the Go API's session status values exactly.
+ */
+declare const SessionStatus: {
+    readonly Pending: "pending";
+    readonly InProgress: "in_progress";
+    readonly Completed: "completed";
+    readonly Failed: "failed";
+    readonly Canceled: "canceled";
+    readonly Claimed: "claimed";
+};
+type SessionStatus = (typeof SessionStatus)[keyof typeof SessionStatus];
+/** Check if a status is terminal (no more changes possible). */
+declare function isTerminalStatus(status: SessionStatus): boolean;
+
+/**
+ * Verification session result.
+ *
+ * Contains the full session state including liveness, age, and OCR results.
+ * Use the helper methods to check the verification outcome.
+ */
+declare class SessionResult {
+    readonly id: string;
+    readonly status: SessionStatus;
+    readonly livenessResult: Record<string, unknown> | null;
+    readonly ageResult: Record<string, unknown> | null;
+    readonly ocrResult: Record<string, unknown> | null;
+    readonly faceMatchResult: Record<string, unknown> | null;
+    readonly ocrTaskId: string | null;
+    readonly countryCode: string | null;
+    readonly regime: string | null;
+    readonly minAge: number | null;
+    readonly externalUserId: string | null;
+    readonly requiredMethods: string[] | null;
+    readonly remainingAttempts: number | null;
+    readonly createdAt: string;
+    readonly startedAt: string | null;
+    readonly completedAt: string | null;
+    readonly expiresAt: string | null;
+    private constructor();
+    /** Session completed successfully (age verification passed). */
+    isVerified(): boolean;
+    /** Session failed verification. */
+    isFailed(): boolean;
+    /** Session is still in progress (pending or in_progress). */
+    isPending(): boolean;
+    /** Session has reached a terminal state (no more changes possible). */
+    isTerminal(): boolean;
+    /** The verified age bracket (12, 15, 18, 21, 25) or null if not yet determined. */
+    ageBracket(): number | null;
+    /** How the age was verified (e.g. "ml_fast", "ocr", "self_declaration"). */
+    method(): string | null;
+    static fromObject(data: Record<string, unknown>): SessionResult;
+}
+
+/** Parameters for creating a verification init token. */
+interface InitParams {
+    /** URL to receive the verification result callback. */
+    callback_url: string;
+    /** Minimum age to verify (e.g. 18, 21). */
+    min_age?: number;
+    /** URL to redirect the user to on success. */
+    success_url?: string;
+    /** URL to redirect the user to on failure. */
+    failed_url?: string;
+    /** Your internal user ID for correlation. */
+    user_id?: string;
+    /** Widget theme ("light" or "dark"). */
+    theme?: string;
+    /** Widget locale (e.g. "en", "de", "fr"). */
+    locale?: string;
+    /** Arbitrary metadata string (max 500 chars). */
+    metadata?: string;
+}
+/**
+ * Verification resource — create init tokens and retrieve session results.
+ */
+declare class Verification {
+    private readonly http;
+    constructor(http: HttpClient);
+    /**
+     * Create an init token for starting a verification session.
+     *
+     * Returns a token and the full URL to redirect the user to.
+     * The token is valid for 10 minutes.
+     */
+    init(params: InitParams): Promise<InitResult>;
+    /**
+     * Get the verification result for a token.
+     *
+     * Call this after the user returns from the verification widget.
+     * NEVER trust URL parameters alone — always re-verify server-side.
+     */
+    getResult(token: string): Promise<SessionResult>;
+}
+
+/** Parsed webhook event. */
+interface WebhookEvent {
+    /** Event type (e.g. "verification.completed"). */
+    type: string;
+    /** Event payload data. */
+    data: Record<string, unknown>;
+    /** Event ID, if present. */
+    id: string | null;
+    /** Event creation timestamp (unix seconds), if present. */
+    created: number | null;
+}
+/**
+ * Webhooks resource — verify webhook signatures and parse events.
+ *
+ * Xident sends webhook events to your configured callback URL when
+ * verification sessions are completed, failed, or expire.
+ *
+ * Signature format (Stripe-style):
+ *   X-Xident-Signature: t=1710345600,v1=5257a869abcdef...
+ */
+declare class Webhooks {
+    /**
+     * Verify an incoming webhook signature and parse the event.
+     *
+     * Convenience method that combines verifySignature() + parseEvent().
+     *
+     * @param payload   Raw JSON body string
+     * @param signature Value of X-Xident-Signature header
+     * @param secret    Webhook signing secret from dashboard (whsec_xxx)
+     * @param tolerance Maximum age in seconds (default 300 = 5 minutes)
+     */
+    constructEvent(payload: string, signature: string, secret: string, tolerance?: number): WebhookEvent;
+    /**
+     * Verify a webhook signature using HMAC-SHA256.
+     *
+     * @param payload   Raw JSON body string
+     * @param signature Value of X-Xident-Signature header
+     * @param secret    Webhook signing secret
+     * @param tolerance Maximum age in seconds (0 = no replay protection)
+     */
+    verifySignature(payload: string, signature: string, secret: string, tolerance?: number): boolean;
+    /**
+     * Parse a webhook event body.
+     *
+     * @param payload Raw JSON body string
+     */
+    parseEvent(payload: string): WebhookEvent;
+}
+
+/** Extended options including the test-only transport override. */
+interface XidentClientOptions extends XidentOptions {
+    /**
+     * Custom fetch-compatible transport function (for testing).
+     * Do not use in production.
+     */
+    transport?: Transport;
+}
+/**
+ * Xident SDK Client — main entry point.
+ *
+ * @example
+ * ```ts
+ * const xident = new Xident('sk_live_xxx');
+ * const session = await xident.verification.init({ callback_url: '...' });
+ * const result = await xident.verification.getResult(token);
+ * ```
+ */
+declare class Xident {
+    static readonly VERSION: "1.0.0";
+    private readonly _config;
+    private readonly _http;
+    private _verification?;
+    private _webhooks?;
+    /**
+     * @param apiKey  Your Xident secret API key (sk_live_xxx or sk_test_xxx)
+     * @param options Configuration options
+     */
+    constructor(apiKey: string, options?: XidentClientOptions);
+    /** Verification resource — init tokens and session results. */
+    get verification(): Verification;
+    /** Webhooks resource — verify signatures and parse events. */
+    get webhooks(): Webhooks;
+    /** Get the current configuration (read-only). */
+    get config(): XidentConfig;
+}
+
+/**
+ * Base error for all Xident SDK errors.
+ *
+ * Every error carries the API error code and request ID for debugging.
+ * Subclasses map to specific HTTP status codes.
+ */
+declare class XidentError extends Error {
+    /** API error code (e.g. "INVALID_REQUEST", "UNAUTHORIZED"). */
+    readonly errorCode: string;
+    /** Request ID from the API response — include in support tickets. */
+    readonly requestId: string | null;
+    /** HTTP status code (0 for network errors). */
+    readonly httpStatus: number;
+    readonly name: string;
+    constructor(message: string, 
+    /** API error code (e.g. "INVALID_REQUEST", "UNAUTHORIZED"). */
+    errorCode?: string, 
+    /** Request ID from the API response — include in support tickets. */
+    requestId?: string | null, 
+    /** HTTP status code (0 for network errors). */
+    httpStatus?: number);
+}
+
+/** Thrown when the API key is invalid or missing (HTTP 401/403). */
+declare class AuthenticationError extends XidentError {
+    readonly name = "AuthenticationError";
+}
+
+/** Thrown when the request is invalid (HTTP 400, 422, or other 4xx not covered by specific errors). */
+declare class ValidationError extends XidentError {
+    readonly name = "ValidationError";
+}
+
+/** Thrown when the requested resource does not exist (HTTP 404). */
+declare class NotFoundError extends XidentError {
+    readonly name = "NotFoundError";
+}
+
+/** Thrown when the API rate limit is exceeded (HTTP 429). */
+declare class RateLimitError extends XidentError {
+    /** Seconds to wait before retrying (from Retry-After header), or null if not provided. */
+    readonly retryAfter: number | null;
+    readonly name = "RateLimitError";
+    constructor(message: string, errorCode?: string, requestId?: string | null, httpStatus?: number, 
+    /** Seconds to wait before retrying (from Retry-After header), or null if not provided. */
+    retryAfter?: number | null);
+}
+
+/** Thrown when the API returns a server error (HTTP 5xx). */
+declare class ServerError extends XidentError {
+    readonly name = "ServerError";
+}
+
+/** Thrown when the request fails at the network level (DNS, timeout, connection refused). */
+declare class NetworkError extends XidentError {
+    readonly cause?: unknown | undefined;
+    readonly name = "NetworkError";
+    constructor(message: string, cause?: unknown | undefined);
+}
+
+export { AuthenticationError, type InitParams, InitResult, NetworkError, NotFoundError, RateLimitError, ServerError, SessionResult, SessionStatus, type Transport, ValidationError, Verification, type WebhookEvent, Webhooks, Xident, type XidentClientOptions, XidentConfig, XidentError, type XidentOptions, isTerminalStatus };

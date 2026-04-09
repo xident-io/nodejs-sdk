@@ -82,4 +82,22 @@ describe('XidentConfig', () => {
     const config = new XidentConfig('sk_test_abc');
     expect(config.headers).toEqual({});
   });
+
+  it('should reject public key (pk_live_xxx)', () => {
+    expect(() => new XidentConfig('pk_live_xxx')).toThrow('Public keys');
+  });
+
+  it('should reject invalid format (random-key)', () => {
+    expect(() => new XidentConfig('random-key')).toThrow('format');
+  });
+
+  it('should accept sk_live_ key', () => {
+    const config = new XidentConfig('sk_live_abc123');
+    expect(config.apiKey).toBe('sk_live_abc123');
+  });
+
+  it('should accept sk_test_ key', () => {
+    const config = new XidentConfig('sk_test_abc123');
+    expect(config.apiKey).toBe('sk_test_abc123');
+  });
 });

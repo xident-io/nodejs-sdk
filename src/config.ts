@@ -38,6 +38,16 @@ export class XidentConfig {
     if (!apiKey) {
       throw new Error('API key cannot be empty');
     }
+    if (apiKey.startsWith('pk_')) {
+      throw new Error(
+        'Public keys (pk_*) cannot be used with the server SDK. Use your secret key (sk_live_* or sk_test_*).'
+      );
+    }
+    if (!apiKey.startsWith('sk_live_') && !apiKey.startsWith('sk_test_')) {
+      throw new Error(
+        'Invalid API key format. Must start with "sk_live_" or "sk_test_".'
+      );
+    }
 
     this.apiKey = apiKey;
     this.baseUrl = (options.baseUrl ?? DEFAULTS.BASE_URL).replace(/\/+$/, '');
