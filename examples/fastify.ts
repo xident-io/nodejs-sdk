@@ -3,6 +3,14 @@
  *
  * Install: npm install fastify @xident/node
  * Run: npx tsx examples/fastify.ts
+ *
+ * Primary flow:
+ *   1. POST /api/verify      -> create session, return verifyUrl
+ *   2. (browser completes the widget)
+ *   3. GET  /verify/callback -> widget redirects the browser here with
+ *                               ?status&token&user_id; we verify server-side
+ *
+ * The webhook route (bottom) is an OPTIONAL, separate server-to-server channel.
  */
 import Fastify from 'fastify';
 import {
@@ -16,26 +24,27 @@ import {
 const fastify = Fastify({ logger: true });
 const xident = new Xident(process.env['XIDENT_SECRET_KEY'] ?? 'sk_test_xxx');
 
-// Create a verification session
+const APP_URL = process.env['APP_URL'] ?? 'https://your-site.com';
+
+// 1. Create a verification session.
+//    callback_url points to a GET route we own (NOT the webhook endpoint).
 fastify.post('/api/verify', async (request, reply) => {
   const body = request.body as { min_age?: number; user_id?: string };
 
   try {
     const init = await xident.verification.init({
-      callback_url: 'https://your-site.com/webhooks/xident',
+      callback_url: `${APP_URL}/verify/callback`,
       min_age: body.min_age ?? 18,
-      success_url: 'https://your-site.com/verified',
-      failed_url: 'https://your-site.com/failed',
+      success_url: `${APP_URL}/verified`,
+      failed_url: `${APP_URL}/failed`,
       user_id: body.user_id,
     });
 
+    // init.token is the xit_ init token (only used to build verifyUrl).
     return { token: init.token, verifyUrl: init.verifyUrl };
   } catch (err) {
     if (err instanceof RateLimitError) {
-      return reply.status(429).send({
-        error: 'Rate limited',
-        retryAfter: err.retryAfter,
-      });
+      return reply.status(429).send({ error: 'Rate limited', retryAfter: err.retryAfter });
     }
     if (err instanceof ValidationError) {
       return reply.status(400).send({ error: err.message });
@@ -44,20 +53,30 @@ fastify.post('/api/verify', async (request, reply) => {
   }
 });
 
-// Check verification result
-fastify.get<{ Params: { token: string } }>('/api/verify/:token', async (request, reply) => {
-  try {
-    const result = await xident.verification.getResult(request.params.token);
+// 3. Callback route — the widget redirects the BROWSER here (a GET, not a
+//    webhook) with ?status=success|failed|cancelled&token=xtk_...&user_id=...
+//    Read the xtk_ result token and re-verify it server-side.
+fastify.get<{
+  Querystring: { status?: string; token?: string; user_id?: string };
+}>('/verify/callback', async (request, reply) => {
+  const { status, token, user_id } = request.query;
 
-    return {
-      verified: result.isVerified(),
-      status: result.status,
-      ageBracket: result.ageBracket(),
-      method: result.method(),
-    };
+  if (status === 'cancelled') {
+    return reply.redirect('/verify/cancelled');
+  }
+
+  try {
+    const result = await xident.verification.getResult(token ?? ''); // xtk_ result token
+
+    if (result.isVerified()) {
+      // e.g. mark `user_id` verified in your database
+      request.log.info({ user_id, bracket: result.ageBracket() }, 'user verified');
+      return reply.redirect('/verified');
+    }
+    return reply.redirect('/failed');
   } catch (err) {
     if (err instanceof NotFoundError) {
-      return reply.status(404).send({ error: 'Token not found' });
+      return reply.status(404).send({ error: 'Result token not found' });
     }
     if (err instanceof XidentError) {
       return reply.status(err.httpStatus || 500).send({ error: err.message });
@@ -66,7 +85,10 @@ fastify.get<{ Params: { token: string } }>('/api/verify/:token', async (request,
   }
 });
 
-// Webhook endpoint — use raw body for signature verification
+// ---------------------------------------------------------------------------
+// OPTIONAL: Webhook — a separate server-to-server notification channel.
+// This is NOT the browser callback above. Use raw body for signature checks.
+// ---------------------------------------------------------------------------
 fastify.post('/webhooks/xident', {
   config: { rawBody: true },
 }, async (request, reply) => {

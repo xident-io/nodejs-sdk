@@ -5,8 +5,10 @@ import { SessionStatus } from '../src/enums.js';
 describe('SessionResult', () => {
   describe('fromObject()', () => {
     it('should parse a complete session result', () => {
+      // Mirrors the fields the GET /verify/v1/result/{token} DTO actually
+      // returns — keyed by the xtk_ result token, no id/min_age/*_at.
       const result = SessionResult.fromObject({
-        id: 'sess_abc',
+        token: 'xtk_abc',
         status: 'completed',
         liveness_result: { passed: true },
         age_result: { verified_bracket: 18, method: 'ml_fast' },
@@ -15,17 +17,13 @@ describe('SessionResult', () => {
         ocr_task_id: 'task_123',
         country_code: 'DE',
         regime: '18',
-        min_age: 18,
-        external_user_id: 'user_456',
         required_methods: ['liveness', 'age'],
         remaining_attempts: 2,
         created_at: '2026-01-01T00:00:00Z',
-        started_at: '2026-01-01T00:00:01Z',
-        completed_at: '2026-01-01T00:00:10Z',
         expires_at: '2026-01-01T00:10:00Z',
       });
 
-      expect(result.id).toBe('sess_abc');
+      expect(result.token).toBe('xtk_abc');
       expect(result.status).toBe(SessionStatus.Completed);
       expect(result.livenessResult).toEqual({ passed: true });
       expect(result.ageResult).toEqual({ verified_bracket: 18, method: 'ml_fast' });
@@ -34,20 +32,16 @@ describe('SessionResult', () => {
       expect(result.ocrTaskId).toBe('task_123');
       expect(result.countryCode).toBe('DE');
       expect(result.regime).toBe('18');
-      expect(result.minAge).toBe(18);
-      expect(result.externalUserId).toBe('user_456');
       expect(result.requiredMethods).toEqual(['liveness', 'age']);
       expect(result.remainingAttempts).toBe(2);
       expect(result.createdAt).toBe('2026-01-01T00:00:00Z');
-      expect(result.startedAt).toBe('2026-01-01T00:00:01Z');
-      expect(result.completedAt).toBe('2026-01-01T00:00:10Z');
       expect(result.expiresAt).toBe('2026-01-01T00:10:00Z');
     });
 
     it('should handle minimal data with defaults', () => {
       const result = SessionResult.fromObject({});
 
-      expect(result.id).toBe('');
+      expect(result.token).toBe('');
       expect(result.status).toBe(SessionStatus.Pending);
       expect(result.livenessResult).toBeNull();
       expect(result.ageResult).toBeNull();
@@ -55,7 +49,7 @@ describe('SessionResult', () => {
       expect(result.faceMatchResult).toBeNull();
       expect(result.ocrTaskId).toBeNull();
       expect(result.countryCode).toBeNull();
-      expect(result.minAge).toBeNull();
+      expect(result.remainingAttempts).toBeNull();
       expect(result.createdAt).toBe('');
     });
 

@@ -70,17 +70,18 @@ describe('Verification', () => {
     it('should GET status and return SessionResult', async () => {
       const mock = new MockTransport();
       mock.queueSuccess({
-        id: 'sess_abc',
+        token: 'xtk_abc',
         status: 'completed',
         age_result: { verified_bracket: 18, method: 'ml_fast' },
         created_at: '2026-01-01T00:00:00Z',
       });
 
       const client = createClient(mock);
-      const result = await client.verification.getResult('tok_abc');
+      // The xtk_ result token comes from the callback query string, not init.token.
+      const result = await client.verification.getResult('xtk_abc');
 
       expect(result).toBeInstanceOf(SessionResult);
-      expect(result.id).toBe('sess_abc');
+      expect(result.token).toBe('xtk_abc');
       expect(result.isVerified()).toBe(true);
       expect(result.ageBracket()).toBe(18);
       expect(result.method()).toBe('ml_fast');

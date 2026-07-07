@@ -88,15 +88,24 @@ declare class InitResult {
 }
 
 /**
- * Verification session lifecycle states.
+ * Verification session lifecycle states, as returned by
+ * `GET /verify/v1/result/{token}` in the `status` field.
  *
- * Mirrors the Go API's session status values exactly.
+ * Mirrors the Go API's session status values exactly — note the American
+ * spelling `"canceled"`.
+ *
+ * ⚠️ Do not confuse this with the browser callback. When the widget redirects
+ * back to your `callback_url` it sends a SEPARATE `status` query parameter that
+ * is one of `success` | `failed` | `cancelled` (British spelling, two L's).
+ * That callback value is only a hint — always call `getResult()` and read the
+ * authoritative status below.
  */
 declare const SessionStatus: {
     readonly Pending: "pending";
     readonly InProgress: "in_progress";
     readonly Completed: "completed";
     readonly Failed: "failed";
+    /** Result-DTO status (American spelling). The callback param is `cancelled`. */
     readonly Canceled: "canceled";
     readonly Claimed: "claimed";
 };
@@ -105,13 +114,16 @@ type SessionStatus = (typeof SessionStatus)[keyof typeof SessionStatus];
 declare function isTerminalStatus(status: SessionStatus): boolean;
 
 /**
- * Verification session result.
+ * Verification session result — the response of `GET /verify/v1/result/{token}`.
  *
- * Contains the full session state including liveness, age, and OCR results.
- * Use the helper methods to check the verification outcome.
+ * Every field here maps 1:1 to a field the `/result` DTO actually returns. The
+ * lookup key is the `xtk_` result token the widget appended to your
+ * `callback_url` (exposed again here as {@link SessionResult.token}), never the
+ * `xit_` init token. Use the helper methods to check the verification outcome.
  */
 declare class SessionResult {
-    readonly id: string;
+    /** The `xtk_` result token this session is addressed by. */
+    readonly token: string;
     readonly status: SessionStatus;
     readonly livenessResult: Record<string, unknown> | null;
     readonly ageResult: Record<string, unknown> | null;
@@ -120,13 +132,9 @@ declare class SessionResult {
     readonly ocrTaskId: string | null;
     readonly countryCode: string | null;
     readonly regime: string | null;
-    readonly minAge: number | null;
-    readonly externalUserId: string | null;
     readonly requiredMethods: string[] | null;
     readonly remainingAttempts: number | null;
     readonly createdAt: string;
-    readonly startedAt: string | null;
-    readonly completedAt: string | null;
     readonly expiresAt: string | null;
     private constructor();
     /** Session completed successfully (age verification passed). */
@@ -144,24 +152,46 @@ declare class SessionResult {
     static fromObject(data: Record<string, unknown>): SessionResult;
 }
 
+/** What the verification session proves. Defaults to `"age_verification"`. */
+type VerificationPurpose = 'age_verification' | 'id_verification';
+/** Widget colour theme. Defaults to `"system"` (follows the device setting). */
+type Theme = 'light' | 'dark' | 'system';
+/** How many liveness actions the widget requires. */
+type LivenessDifficulty = 'easy' | 'medium' | 'hard';
 /** Parameters for creating a verification init token. */
 interface InitParams {
-    /** URL to receive the verification result callback. */
+    /**
+     * URL the widget redirects the browser back to when it finishes.
+     *
+     * Must be HTTPS (or `http://localhost` for local development). This is a
+     * browser GET redirect, NOT a webhook: the widget appends `status`
+     * (`success` | `failed` | `cancelled`), `token` (the `xtk_` result token)
+     * and `user_id` (if you supplied one) as query parameters. Read `token`
+     * from the query string and pass it to {@link Verification.getResult} —
+     * never reuse the `xit_` init token for the result lookup.
+     */
     callback_url: string;
-    /** Minimum age to verify (e.g. 18, 21). */
+    /**
+     * Minimum age to verify. Range 1–99. When `purpose` is `"id_verification"`
+     * a value of 0 is also allowed (no age threshold — identity only).
+     */
     min_age?: number;
     /** URL to redirect the user to on success. */
     success_url?: string;
     /** URL to redirect the user to on failure. */
     failed_url?: string;
-    /** Your internal user ID for correlation. */
+    /** Your internal user ID for correlation (echoed back on the callback). */
     user_id?: string;
-    /** Widget theme ("light" or "dark"). */
-    theme?: string;
+    /** Widget theme: `"light"`, `"dark"` or `"system"` (default). */
+    theme?: Theme;
     /** Widget locale (e.g. "en", "de", "fr"). */
     locale?: string;
-    /** Arbitrary metadata string (max 500 chars). */
+    /** Arbitrary opaque metadata string (max 500 chars). */
     metadata?: string;
+    /** What to prove: `"age_verification"` (default) or `"id_verification"`. */
+    purpose?: VerificationPurpose;
+    /** Override the number of liveness actions: `"easy"`, `"medium"` or `"hard"`. */
+    liveness_difficulty?: LivenessDifficulty;
 }
 /**
  * Verification resource — create init tokens and retrieve session results.
@@ -179,8 +209,11 @@ declare class Verification {
     /**
      * Get the verification result for a token.
      *
-     * Call this after the user returns from the verification widget.
-     * NEVER trust URL parameters alone — always re-verify server-side.
+     * Pass the `xtk_` result token that the widget appended to your
+     * `callback_url` as the `token` query parameter — NOT the `xit_` init
+     * token from {@link init}. Call this after the user returns from the
+     * widget; never trust the callback's `status` parameter alone, always
+     * re-verify server-side here.
      */
     getResult(token: string): Promise<SessionResult>;
 }
@@ -331,4 +364,4 @@ declare class NetworkError extends XidentError {
     constructor(message: string, cause?: unknown | undefined);
 }
 
-export { AuthenticationError, type InitParams, InitResult, NetworkError, NotFoundError, RateLimitError, ServerError, SessionResult, SessionStatus, type Transport, ValidationError, Verification, type WebhookEvent, Webhooks, Xident, type XidentClientOptions, XidentConfig, XidentError, type XidentOptions, isTerminalStatus };
+export { AuthenticationError, type InitParams, InitResult, type LivenessDifficulty, NetworkError, NotFoundError, RateLimitError, ServerError, SessionResult, SessionStatus, type Theme, type Transport, ValidationError, Verification, type VerificationPurpose, type WebhookEvent, Webhooks, Xident, type XidentClientOptions, XidentConfig, XidentError, type XidentOptions, isTerminalStatus };

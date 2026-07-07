@@ -58,6 +58,16 @@ var XidentConfig = class _XidentConfig {
     if (!apiKey) {
       throw new Error("API key cannot be empty");
     }
+    if (apiKey.startsWith("pk_")) {
+      throw new Error(
+        "Public keys (pk_*) cannot be used with the server SDK. Use your secret key (sk_live_* or sk_test_*)."
+      );
+    }
+    if (!apiKey.startsWith("sk_live_") && !apiKey.startsWith("sk_test_")) {
+      throw new Error(
+        'Invalid API key format. Must start with "sk_live_" or "sk_test_".'
+      );
+    }
     this.apiKey = apiKey;
     this.baseUrl = (options.baseUrl ?? DEFAULTS.BASE_URL).replace(/\/+$/, "");
     this.timeout = Math.max(1, options.timeout ?? DEFAULTS.TIMEOUT);
@@ -300,6 +310,7 @@ var SessionStatus = {
   InProgress: "in_progress",
   Completed: "completed",
   Failed: "failed",
+  /** Result-DTO status (American spelling). The callback param is `cancelled`. */
   Canceled: "canceled",
   Claimed: "claimed"
 };
@@ -315,7 +326,8 @@ function isTerminalStatus(status) {
 
 // src/responses/session-result.ts
 var SessionResult = class _SessionResult {
-  id;
+  /** The `xtk_` result token this session is addressed by. */
+  token;
   status;
   livenessResult;
   ageResult;
@@ -324,16 +336,12 @@ var SessionResult = class _SessionResult {
   ocrTaskId;
   countryCode;
   regime;
-  minAge;
-  externalUserId;
   requiredMethods;
   remainingAttempts;
   createdAt;
-  startedAt;
-  completedAt;
   expiresAt;
   constructor(data) {
-    this.id = data.id;
+    this.token = data.token;
     this.status = data.status;
     this.livenessResult = data.livenessResult;
     this.ageResult = data.ageResult;
@@ -342,13 +350,9 @@ var SessionResult = class _SessionResult {
     this.ocrTaskId = data.ocrTaskId;
     this.countryCode = data.countryCode;
     this.regime = data.regime;
-    this.minAge = data.minAge;
-    this.externalUserId = data.externalUserId;
     this.requiredMethods = data.requiredMethods;
     this.remainingAttempts = data.remainingAttempts;
     this.createdAt = data.createdAt;
-    this.startedAt = data.startedAt;
-    this.completedAt = data.completedAt;
     this.expiresAt = data.expiresAt;
   }
   /** Session completed successfully (age verification passed). */
@@ -386,7 +390,7 @@ var SessionResult = class _SessionResult {
     const validStatuses = Object.values(SessionStatus);
     const status = validStatuses.includes(statusStr) ? statusStr : SessionStatus.Pending;
     return new _SessionResult({
-      id: String(data["id"] ?? ""),
+      token: String(data["token"] ?? ""),
       status,
       livenessResult: data["liveness_result"] ?? null,
       ageResult: data["age_result"] ?? null,
@@ -395,13 +399,9 @@ var SessionResult = class _SessionResult {
       ocrTaskId: data["ocr_task_id"] ?? null,
       countryCode: data["country_code"] ?? null,
       regime: data["regime"] ?? null,
-      minAge: data["min_age"] != null ? Number(data["min_age"]) : null,
-      externalUserId: data["external_user_id"] ?? null,
       requiredMethods: data["required_methods"] ?? null,
       remainingAttempts: data["remaining_attempts"] != null ? Number(data["remaining_attempts"]) : null,
       createdAt: String(data["created_at"] ?? ""),
-      startedAt: data["started_at"] ?? null,
-      completedAt: data["completed_at"] ?? null,
       expiresAt: data["expires_at"] ?? null
     });
   }
@@ -425,8 +425,11 @@ var Verification = class {
   /**
    * Get the verification result for a token.
    *
-   * Call this after the user returns from the verification widget.
-   * NEVER trust URL parameters alone — always re-verify server-side.
+   * Pass the `xtk_` result token that the widget appended to your
+   * `callback_url` as the `token` query parameter — NOT the `xit_` init
+   * token from {@link init}. Call this after the user returns from the
+   * widget; never trust the callback's `status` parameter alone, always
+   * re-verify server-side here.
    */
   async getResult(token) {
     if (!token) {

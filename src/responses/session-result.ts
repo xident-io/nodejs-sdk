@@ -1,13 +1,16 @@
 import { SessionStatus, isTerminalStatus } from '../enums.js';
 
 /**
- * Verification session result.
+ * Verification session result — the response of `GET /verify/v1/result/{token}`.
  *
- * Contains the full session state including liveness, age, and OCR results.
- * Use the helper methods to check the verification outcome.
+ * Every field here maps 1:1 to a field the `/result` DTO actually returns. The
+ * lookup key is the `xtk_` result token the widget appended to your
+ * `callback_url` (exposed again here as {@link SessionResult.token}), never the
+ * `xit_` init token. Use the helper methods to check the verification outcome.
  */
 export class SessionResult {
-  readonly id: string;
+  /** The `xtk_` result token this session is addressed by. */
+  readonly token: string;
   readonly status: SessionStatus;
   readonly livenessResult: Record<string, unknown> | null;
   readonly ageResult: Record<string, unknown> | null;
@@ -16,17 +19,13 @@ export class SessionResult {
   readonly ocrTaskId: string | null;
   readonly countryCode: string | null;
   readonly regime: string | null;
-  readonly minAge: number | null;
-  readonly externalUserId: string | null;
   readonly requiredMethods: string[] | null;
   readonly remainingAttempts: number | null;
   readonly createdAt: string;
-  readonly startedAt: string | null;
-  readonly completedAt: string | null;
   readonly expiresAt: string | null;
 
   private constructor(data: {
-    id: string;
+    token: string;
     status: SessionStatus;
     livenessResult: Record<string, unknown> | null;
     ageResult: Record<string, unknown> | null;
@@ -35,16 +34,12 @@ export class SessionResult {
     ocrTaskId: string | null;
     countryCode: string | null;
     regime: string | null;
-    minAge: number | null;
-    externalUserId: string | null;
     requiredMethods: string[] | null;
     remainingAttempts: number | null;
     createdAt: string;
-    startedAt: string | null;
-    completedAt: string | null;
     expiresAt: string | null;
   }) {
-    this.id = data.id;
+    this.token = data.token;
     this.status = data.status;
     this.livenessResult = data.livenessResult;
     this.ageResult = data.ageResult;
@@ -53,13 +48,9 @@ export class SessionResult {
     this.ocrTaskId = data.ocrTaskId;
     this.countryCode = data.countryCode;
     this.regime = data.regime;
-    this.minAge = data.minAge;
-    this.externalUserId = data.externalUserId;
     this.requiredMethods = data.requiredMethods;
     this.remainingAttempts = data.remainingAttempts;
     this.createdAt = data.createdAt;
-    this.startedAt = data.startedAt;
-    this.completedAt = data.completedAt;
     this.expiresAt = data.expiresAt;
   }
 
@@ -110,7 +101,7 @@ export class SessionResult {
       : SessionStatus.Pending;
 
     return new SessionResult({
-      id: String(data['id'] ?? ''),
+      token: String(data['token'] ?? ''),
       status,
       livenessResult: (data['liveness_result'] as Record<string, unknown>) ?? null,
       ageResult: (data['age_result'] as Record<string, unknown>) ?? null,
@@ -119,16 +110,12 @@ export class SessionResult {
       ocrTaskId: (data['ocr_task_id'] as string) ?? null,
       countryCode: (data['country_code'] as string) ?? null,
       regime: (data['regime'] as string) ?? null,
-      minAge: data['min_age'] != null ? Number(data['min_age']) : null,
-      externalUserId: (data['external_user_id'] as string) ?? null,
       requiredMethods: (data['required_methods'] as string[]) ?? null,
       remainingAttempts:
         data['remaining_attempts'] != null
           ? Number(data['remaining_attempts'])
           : null,
       createdAt: String(data['created_at'] ?? ''),
-      startedAt: (data['started_at'] as string) ?? null,
-      completedAt: (data['completed_at'] as string) ?? null,
       expiresAt: (data['expires_at'] as string) ?? null,
     });
   }

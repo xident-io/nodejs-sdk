@@ -3,6 +3,14 @@
  *
  * Install: npm install express @xident/node
  * Run: npx tsx examples/express.ts
+ *
+ * Primary flow:
+ *   1. POST /api/verify         -> create session, return verifyUrl
+ *   2. (browser visits verifyUrl, completes the widget)
+ *   3. GET  /verify/callback    -> widget redirects the browser here with
+ *                                  ?status&token&user_id; we verify server-side
+ *
+ * Webhooks (bottom of file) are an OPTIONAL, separate server-to-server channel.
  */
 import express from 'express';
 import {
@@ -17,66 +25,28 @@ import {
 const app = express();
 const xident = new Xident(process.env['XIDENT_SECRET_KEY'] ?? 'sk_test_xxx');
 
-// IMPORTANT: Use raw body for webhook signature verification
-app.post('/webhooks/xident', express.raw({ type: 'application/json' }), (req, res) => {
-  const signature = req.headers['x-xident-signature'] as string;
-  const secret = process.env['XIDENT_WEBHOOK_SECRET'] ?? '';
+const APP_URL = process.env['APP_URL'] ?? 'https://your-site.com';
 
-  try {
-    const event = xident.webhooks.constructEvent(
-      req.body.toString(),
-      signature,
-      secret,
-    );
-
-    console.log('Webhook event:', event.type);
-    console.log('Event data:', event.data);
-
-    switch (event.type) {
-      case 'verification.completed':
-        // User passed age verification
-        console.log('User verified! Session:', event.data['session_id']);
-        break;
-      case 'verification.failed':
-        // User failed verification
-        console.log('Verification failed:', event.data['session_id']);
-        break;
-      case 'verification.expired':
-        // Session expired without completion
-        console.log('Session expired:', event.data['session_id']);
-        break;
-    }
-
-    res.json({ received: true });
-  } catch (err) {
-    console.error('Webhook error:', err);
-    res.status(400).json({ error: 'Invalid webhook' });
-  }
-});
-
+// 1. Create a verification session.
+//    callback_url points to a GET route we own (NOT the webhook endpoint).
 app.use(express.json());
 
-// Create a verification session
 app.post('/api/verify', async (req, res) => {
   try {
     const init = await xident.verification.init({
-      callback_url: 'https://your-site.com/webhooks/xident',
+      callback_url: `${APP_URL}/verify/callback`,
       min_age: req.body.min_age ?? 18,
-      success_url: `https://your-site.com/verified?user=${req.body.user_id}`,
-      failed_url: 'https://your-site.com/failed',
+      success_url: `${APP_URL}/verified`,
+      failed_url: `${APP_URL}/failed`,
       user_id: req.body.user_id,
     });
 
-    res.json({
-      token: init.token,
-      verifyUrl: init.verifyUrl,
-    });
+    // Redirect the browser to init.verifyUrl (init.token is the xit_ init
+    // token — only used to build this URL; never passed to getResult()).
+    res.json({ token: init.token, verifyUrl: init.verifyUrl });
   } catch (err) {
     if (err instanceof RateLimitError) {
-      res.status(429).json({
-        error: 'Rate limited',
-        retryAfter: err.retryAfter,
-      });
+      res.status(429).json({ error: 'Rate limited', retryAfter: err.retryAfter });
     } else if (err instanceof AuthenticationError) {
       res.status(500).json({ error: 'API key configuration error' });
     } else if (err instanceof ValidationError) {
@@ -87,25 +57,65 @@ app.post('/api/verify', async (req, res) => {
   }
 });
 
-// Check verification result (server-side)
-app.get('/api/verify/:token', async (req, res) => {
-  try {
-    const result = await xident.verification.getResult(req.params['token'] ?? '');
+// 3. Callback route — the widget redirects the BROWSER here (a GET, not a
+//    webhook) with ?status=success|failed|cancelled&token=xtk_...&user_id=...
+//    Read the xtk_ result token and re-verify it server-side.
+app.get('/verify/callback', async (req, res) => {
+  const status = String(req.query['status'] ?? '');
+  const token = String(req.query['token'] ?? ''); // xtk_ result token
+  const userId = req.query['user_id'] ? String(req.query['user_id']) : undefined;
 
-    res.json({
-      verified: result.isVerified(),
-      status: result.status,
-      ageBracket: result.ageBracket(),
-      method: result.method(),
-    });
+  if (status === 'cancelled') {
+    return res.redirect('/verify/cancelled');
+  }
+
+  try {
+    const result = await xident.verification.getResult(token);
+
+    if (result.isVerified()) {
+      // e.g. mark `userId` verified in your database
+      console.log('Verified user:', userId, 'bracket:', result.ageBracket());
+      return res.redirect('/verified');
+    }
+    return res.redirect('/failed');
   } catch (err) {
     if (err instanceof NotFoundError) {
-      res.status(404).json({ error: 'Token not found' });
-    } else if (err instanceof XidentError) {
-      res.status(err.httpStatus || 500).json({ error: err.message });
-    } else {
-      res.status(500).json({ error: 'Internal server error' });
+      return res.status(404).send('Result token not found');
     }
+    if (err instanceof XidentError) {
+      return res.status(err.httpStatus || 500).send(err.message);
+    }
+    return res.status(500).send('Internal server error');
+  }
+});
+
+// ---------------------------------------------------------------------------
+// OPTIONAL: Webhooks — a separate server-to-server notification channel.
+// This is NOT the browser callback above. Use raw body for signature checks.
+// ---------------------------------------------------------------------------
+app.post('/webhooks/xident', express.raw({ type: 'application/json' }), (req, res) => {
+  const signature = req.headers['x-xident-signature'] as string;
+  const secret = process.env['XIDENT_WEBHOOK_SECRET'] ?? '';
+
+  try {
+    const event = xident.webhooks.constructEvent(req.body.toString(), signature, secret);
+
+    switch (event.type) {
+      case 'verification.completed':
+        console.log('User verified! Session:', event.data['session_id']);
+        break;
+      case 'verification.failed':
+        console.log('Verification failed:', event.data['session_id']);
+        break;
+      case 'verification.expired':
+        console.log('Session expired:', event.data['session_id']);
+        break;
+    }
+
+    res.json({ received: true });
+  } catch (err) {
+    console.error('Webhook error:', err);
+    res.status(400).json({ error: 'Invalid webhook' });
   }
 });
 

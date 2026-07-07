@@ -10,10 +10,10 @@ const xident = new Xident('sk_test_your_key_here', {
 });
 
 async function main() {
-  // 1. Create an init token
+  // 1. Create an init token, then redirect the browser to init.verifyUrl.
   console.log('Creating verification session...');
   const init = await xident.verification.init({
-    callback_url: 'https://your-site.com/api/webhooks/xident',
+    callback_url: 'https://your-site.com/verify/callback', // a GET route you own
     min_age: 18,
     success_url: 'https://your-site.com/verified',
     failed_url: 'https://your-site.com/failed',
@@ -21,13 +21,23 @@ async function main() {
     metadata: 'signup-flow',
   });
 
-  console.log('Token:', init.token);
+  console.log('Init token (xit_, one-time, 10 min):', init.token);
   console.log('Redirect user to:', init.verifyUrl);
 
-  // 2. Later, retrieve the result (e.g. in your callback handler)
-  const result = await xident.verification.getResult(init.token);
+  // 2. When the widget finishes it redirects the browser BACK to callback_url
+  //    with query params: ?status=success|failed|cancelled&token=xtk_...&user_id=...
+  //    In your callback GET handler you'd read them from the request, e.g.:
+  //
+  //      const { status, token, user_id } = req.query;
+  //
+  //    `token` here is the xtk_ RESULT token — NOT init.token. Pass THAT to
+  //    getResult(). (Hard-coded below just so this script runs standalone.)
+  const resultToken = 'xtk_replace_with_token_query_param';
 
-  console.log('Session ID:', result.id);
+  // 3. Verify the result server-side using the xtk_ result token.
+  const result = await xident.verification.getResult(resultToken);
+
+  console.log('Result token:', result.token);
   console.log('Status:', result.status);
   console.log('Verified?', result.isVerified());
   console.log('Age bracket:', result.ageBracket());

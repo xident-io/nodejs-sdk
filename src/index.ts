@@ -3,7 +3,13 @@ export { Xident, type XidentClientOptions } from './client.js';
 export { XidentConfig, type XidentOptions } from './config.js';
 
 // Resources
-export { Verification, type InitParams } from './resources/verification.js';
+export {
+  Verification,
+  type InitParams,
+  type VerificationPurpose,
+  type Theme,
+  type LivenessDifficulty,
+} from './resources/verification.js';
 export { Webhooks, type WebhookEvent } from './resources/webhooks.js';
 
 // Responses
