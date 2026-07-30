@@ -1,4 +1,4 @@
-import { SessionStatus, isTerminalStatus } from '../enums.js';
+import { SessionStatus, isTerminalStatus, normalizeStatus } from '../enums.js';
 
 /**
  * Verification session result — the response of `GET /verify/v1/result/{token}`.
@@ -12,6 +12,15 @@ export class SessionResult {
   /** The `xtk_` result token this session is addressed by. */
   readonly token: string;
   readonly status: SessionStatus;
+  /**
+   * Why a non-success terminal status came out that way. Empty when
+   * {@link status} is `success`.
+   *
+   * Known values: `age_below_threshold`, `dob_unreadable`, `face_mismatch`,
+   * `face_not_detected`, `docverify_reject`, `blacklist_match`. Treat the
+   * set as open — new reasons may be added, so always handle a default.
+   */
+  readonly reason: string;
   readonly livenessResult: Record<string, unknown> | null;
   readonly ageResult: Record<string, unknown> | null;
   readonly ocrResult: Record<string, unknown> | null;
@@ -27,6 +36,7 @@ export class SessionResult {
   private constructor(data: {
     token: string;
     status: SessionStatus;
+    reason: string;
     livenessResult: Record<string, unknown> | null;
     ageResult: Record<string, unknown> | null;
     ocrResult: Record<string, unknown> | null;
@@ -41,6 +51,7 @@ export class SessionResult {
   }) {
     this.token = data.token;
     this.status = data.status;
+    this.reason = data.reason;
     this.livenessResult = data.livenessResult;
     this.ageResult = data.ageResult;
     this.ocrResult = data.ocrResult;
@@ -54,9 +65,15 @@ export class SessionResult {
     this.expiresAt = data.expiresAt;
   }
 
-  /** Session completed successfully (age verification passed). */
+  /**
+   * The user PASSED verification. This is the check to gate on.
+   *
+   * False for a session that ran all the way through the flow but did not
+   * meet the age threshold — that session is `failed` with
+   * {@link reason} `age_below_threshold`.
+   */
   isVerified(): boolean {
-    return this.status === SessionStatus.Completed;
+    return this.status === SessionStatus.Success;
   }
 
   /** Session failed verification. */
@@ -94,15 +111,18 @@ export class SessionResult {
   }
 
   static fromObject(data: Record<string, unknown>): SessionResult {
-    const statusStr = String(data['status'] ?? 'pending');
-    const validStatuses = Object.values(SessionStatus) as string[];
-    const status = validStatuses.includes(statusStr)
-      ? (statusStr as SessionStatus)
-      : SessionStatus.Pending;
+    // normalizeStatus maps a legacy `completed` from a pre-July-2026
+    // deployment onto `success`. An unrecognised value falls back to
+    // Pending, which is not terminal and not verified — so a caller polling
+    // for an outcome keeps polling rather than treating something it does
+    // not understand as a finished verification.
+    const status =
+      normalizeStatus(String(data['status'] ?? 'pending')) ?? SessionStatus.Pending;
 
     return new SessionResult({
       token: String(data['token'] ?? ''),
       status,
+      reason: String(data['reason'] ?? ''),
       livenessResult: (data['liveness_result'] as Record<string, unknown>) ?? null,
       ageResult: (data['age_result'] as Record<string, unknown>) ?? null,
       ocrResult: (data['ocr_result'] as Record<string, unknown>) ?? null,

@@ -9,7 +9,7 @@ describe('SessionResult', () => {
       // returns — keyed by the xtk_ result token, no id/min_age/*_at.
       const result = SessionResult.fromObject({
         token: 'xtk_abc',
-        status: 'completed',
+        status: 'success',
         liveness_result: { passed: true },
         age_result: { verified_bracket: 18, method: 'ml_fast' },
         ocr_result: { document_type: 'passport' },
@@ -24,7 +24,7 @@ describe('SessionResult', () => {
       });
 
       expect(result.token).toBe('xtk_abc');
-      expect(result.status).toBe(SessionStatus.Completed);
+      expect(result.status).toBe(SessionStatus.Success);
       expect(result.livenessResult).toEqual({ passed: true });
       expect(result.ageResult).toEqual({ verified_bracket: 18, method: 'ml_fast' });
       expect(result.ocrResult).toEqual({ document_type: 'passport' });
@@ -61,17 +61,44 @@ describe('SessionResult', () => {
     });
 
     it('should parse all valid status values', () => {
-      for (const status of ['pending', 'in_progress', 'completed', 'failed', 'canceled', 'claimed']) {
+      for (const status of ['pending', 'in_progress', 'success', 'failed', 'canceled', 'claimed']) {
         const result = SessionResult.fromObject({ status });
         expect(result.status).toBe(status);
       }
     });
+
+    // A deployment older than the July 2026 rename still sends "completed".
+    // An SDK outlives a rollout window, so it must keep understanding it.
+    it('should normalise a legacy "completed" status to success', () => {
+      const result = SessionResult.fromObject({ status: 'completed' });
+      expect(result.status).toBe(SessionStatus.Success);
+      expect(result.isVerified()).toBe(true);
+      expect(result.isTerminal()).toBe(true);
+    });
+
+    it('should carry the reason for a non-success terminal status', () => {
+      const result = SessionResult.fromObject({
+        status: 'failed',
+        reason: 'age_below_threshold',
+      });
+      expect(result.isVerified()).toBe(false);
+      expect(result.reason).toBe('age_below_threshold');
+    });
   });
 
   describe('isVerified()', () => {
-    it('should return true for completed status', () => {
-      const result = SessionResult.fromObject({ status: 'completed' });
+    it('should return true for success status', () => {
+      const result = SessionResult.fromObject({ status: 'success' });
       expect(result.isVerified()).toBe(true);
+    });
+
+    // The deprecated alias must resolve to the CURRENT value: existing
+    // consumer code comparing against it has to keep being correct, not just
+    // keep compiling.
+    it('should still match the deprecated Completed alias', () => {
+      const result = SessionResult.fromObject({ status: 'success' });
+      expect(SessionStatus.Completed).toBe(SessionStatus.Success);
+      expect(result.status).toBe(SessionStatus.Completed);
     });
 
     it('should return false for other statuses', () => {
@@ -89,7 +116,7 @@ describe('SessionResult', () => {
     });
 
     it('should return false for other statuses', () => {
-      const result = SessionResult.fromObject({ status: 'completed' });
+      const result = SessionResult.fromObject({ status: 'success' });
       expect(result.isFailed()).toBe(false);
     });
   });
@@ -106,14 +133,14 @@ describe('SessionResult', () => {
     });
 
     it('should return false for terminal statuses', () => {
-      const result = SessionResult.fromObject({ status: 'completed' });
+      const result = SessionResult.fromObject({ status: 'success' });
       expect(result.isPending()).toBe(false);
     });
   });
 
   describe('isTerminal()', () => {
-    it('should return true for completed', () => {
-      const result = SessionResult.fromObject({ status: 'completed' });
+    it('should return true for success', () => {
+      const result = SessionResult.fromObject({ status: 'success' });
       expect(result.isTerminal()).toBe(true);
     });
 

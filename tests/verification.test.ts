@@ -71,7 +71,7 @@ describe('Verification', () => {
       const mock = new MockTransport();
       mock.queueSuccess({
         token: 'xtk_abc',
-        status: 'completed',
+        status: 'success',
         age_result: { verified_bracket: 18, method: 'ml_fast' },
         created_at: '2026-01-01T00:00:00Z',
       });

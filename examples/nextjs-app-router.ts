@@ -64,7 +64,7 @@ export async function POST(req: NextRequest) {
  * Callback handler — place at: app/verify/callback/route.ts
  *
  * The widget redirects the BROWSER here (a GET, not a webhook) with query
- * params: ?status=success|failed|cancelled&token=xtk_...&user_id=...
+ * params: ?status=success|failed|canceled&token=xtk_...&user_id=...
  * Read the xtk_ RESULT token and verify it server-side.
  *
  * import { NextRequest, NextResponse } from 'next/server';
@@ -79,8 +79,8 @@ export async function POST(req: NextRequest) {
  *   const userId = params.get('user_id');
  *   const base = process.env.NEXT_PUBLIC_APP_URL!;
  *
- *   if (status === 'cancelled' || !token) {
- *     return NextResponse.redirect(`${base}/verify/cancelled`);
+ *   if (status === 'canceled' || !token) {
+ *     return NextResponse.redirect(`${base}/verify/canceled`);
  *   }
  *
  *   const result = await xident.verification.getResult(token);

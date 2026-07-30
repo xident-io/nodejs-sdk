@@ -25,7 +25,7 @@ async function main() {
   console.log('Redirect user to:', init.verifyUrl);
 
   // 2. When the widget finishes it redirects the browser BACK to callback_url
-  //    with query params: ?status=success|failed|cancelled&token=xtk_...&user_id=...
+  //    with query params: ?status=success|failed|canceled&token=xtk_...&user_id=...
   //    In your callback GET handler you'd read them from the request, e.g.:
   //
   //      const { status, token, user_id } = req.query;

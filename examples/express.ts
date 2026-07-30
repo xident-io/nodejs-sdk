@@ -58,15 +58,15 @@ app.post('/api/verify', async (req, res) => {
 });
 
 // 3. Callback route — the widget redirects the BROWSER here (a GET, not a
-//    webhook) with ?status=success|failed|cancelled&token=xtk_...&user_id=...
+//    webhook) with ?status=success|failed|canceled&token=xtk_...&user_id=...
 //    Read the xtk_ result token and re-verify it server-side.
 app.get('/verify/callback', async (req, res) => {
   const status = String(req.query['status'] ?? '');
   const token = String(req.query['token'] ?? ''); // xtk_ result token
   const userId = req.query['user_id'] ? String(req.query['user_id']) : undefined;
 
-  if (status === 'cancelled') {
-    return res.redirect('/verify/cancelled');
+  if (status === 'canceled') {
+    return res.redirect('/verify/canceled');
   }
 
   try {

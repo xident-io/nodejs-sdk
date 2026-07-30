@@ -31,7 +31,7 @@ console.log('Redirect user to:', init.verifyUrl);
 // pass it to getResult().
 
 // 2. The widget redirects the browser BACK to your callback_url with query
-//    params: ?status=success|failed|cancelled&token=xtk_...&user_id=...
+//    params: ?status=success|failed|canceled&token=xtk_...&user_id=...
 //    In that GET route, read the xtk_ RESULT token and verify it server-side:
 const result = await xident.verification.getResult(resultTokenFromQuery); // xtk_...
 
@@ -87,7 +87,7 @@ parameters** (a plain GET redirect — this is NOT the webhook):
 
 | Param | Value |
 |---|---|
-| `status` | `success` \| `failed` \| `cancelled` (British spelling) |
+| `status` | `success` \| `failed` \| `canceled` |
 | `token` | the `xtk_…` **result token** (different from the `xit_` init token) |
 | `user_id` | echoed back if you supplied one |
 
@@ -99,7 +99,7 @@ only — `getResult()` is the source of truth.
 app.get('/verify/callback', async (req, res) => {
   const { status, token, user_id } = req.query;
 
-  if (status === 'cancelled') return res.redirect('/verify/cancelled');
+  if (status === 'canceled') return res.redirect('/verify/canceled');
 
   const result = await xident.verification.getResult(String(token)); // xtk_...
   if (result.isVerified()) {

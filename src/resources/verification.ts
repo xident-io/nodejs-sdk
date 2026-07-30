@@ -18,7 +18,7 @@ export interface InitParams {
    *
    * Must be HTTPS (or `http://localhost` for local development). This is a
    * browser GET redirect, NOT a webhook: the widget appends `status`
-   * (`success` | `failed` | `cancelled`), `token` (the `xtk_` result token)
+   * (`success` | `failed` | `canceled`), `token` (the `xtk_` result token)
    * and `user_id` (if you supplied one) as query parameters. Read `token`
    * from the query string and pass it to {@link Verification.getResult} —
    * never reuse the `xit_` init token for the result lookup.

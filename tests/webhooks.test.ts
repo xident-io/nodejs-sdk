@@ -158,7 +158,7 @@ describe('Webhooks', () => {
     it('should verify and parse a valid event', () => {
       const payload = JSON.stringify({
         type: 'verification.completed',
-        data: { session_id: 'sess_123', status: 'completed' },
+        data: { session_id: 'sess_123', status: 'success' },
         id: 'evt_abc',
         created: 1710345600,
       });
@@ -167,7 +167,7 @@ describe('Webhooks', () => {
       const event = webhooks.constructEvent(payload, signature, SECRET);
 
       expect(event.type).toBe('verification.completed');
-      expect(event.data).toEqual({ session_id: 'sess_123', status: 'completed' });
+      expect(event.data).toEqual({ session_id: 'sess_123', status: 'success' });
       expect(event.id).toBe('evt_abc');
       expect(event.created).toBe(1710345600);
     });

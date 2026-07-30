@@ -54,15 +54,15 @@ fastify.post('/api/verify', async (request, reply) => {
 });
 
 // 3. Callback route — the widget redirects the BROWSER here (a GET, not a
-//    webhook) with ?status=success|failed|cancelled&token=xtk_...&user_id=...
+//    webhook) with ?status=success|failed|canceled&token=xtk_...&user_id=...
 //    Read the xtk_ result token and re-verify it server-side.
 fastify.get<{
   Querystring: { status?: string; token?: string; user_id?: string };
 }>('/verify/callback', async (request, reply) => {
   const { status, token, user_id } = request.query;
 
-  if (status === 'cancelled') {
-    return reply.redirect('/verify/cancelled');
+  if (status === 'canceled') {
+    return reply.redirect('/verify/canceled');
   }
 
   try {
