@@ -88,24 +88,42 @@ declare class InitResult {
 }
 
 /**
- * Verification session lifecycle states, as returned by
+ * Verification session states, as returned by
  * `GET /verify/v1/result/{token}` in the `status` field.
  *
- * Mirrors the Go API's session status values exactly — note the American
- * spelling `"canceled"`.
+ * The API uses ONE vocabulary for the outcome across every surface — the
+ * result endpoint, the webhook payload and the browser callback's `?status=`
+ * query parameter all use these same words. Earlier versions of this SDK
+ * documented a spelling difference between the callback and the result
+ * endpoint; that is no longer true.
  *
- * ⚠️ Do not confuse this with the browser callback. When the widget redirects
- * back to your `callback_url` it sends a SEPARATE `status` query parameter that
- * is one of `success` | `failed` | `cancelled` (British spelling, two L's).
- * That callback value is only a hint — always call `getResult()` and read the
- * authoritative status below.
+ * The callback value is still only a hint — it arrives as an unsigned browser
+ * redirect, so always call `getResult()` and read the authoritative status.
  */
 declare const SessionStatus: {
     readonly Pending: "pending";
     readonly InProgress: "in_progress";
-    readonly Completed: "completed";
+    /**
+     * The PASS verdict: the user met the age threshold and every required
+     * check passed.
+     *
+     * This is a verdict, not a lifecycle marker. A session that ran to the end
+     * of the flow but did not meet the threshold is `Failed`, not this.
+     */
+    readonly Success: "success";
+    /**
+     * @deprecated The API renamed this verdict from `"completed"` to
+     * `"success"` in July 2026, because "completed" described a lifecycle and
+     * was read by at least one integrator as "the flow finished" regardless of
+     * the age result. Use {@link SessionStatus.Success}.
+     *
+     * This alias deliberately carries the NEW value, so existing
+     * `status === SessionStatus.Completed` code keeps returning true for a
+     * verified user. Had it kept the old literal it would still typecheck and
+     * quietly report every verified user as unverified.
+     */
+    readonly Completed: "success";
     readonly Failed: "failed";
-    /** Result-DTO status (American spelling). The callback param is `cancelled`. */
     readonly Canceled: "canceled";
     readonly Claimed: "claimed";
 };
@@ -125,6 +143,15 @@ declare class SessionResult {
     /** The `xtk_` result token this session is addressed by. */
     readonly token: string;
     readonly status: SessionStatus;
+    /**
+     * Why a non-success terminal status came out that way. Empty when
+     * {@link status} is `success`.
+     *
+     * Known values: `age_below_threshold`, `dob_unreadable`, `face_mismatch`,
+     * `face_not_detected`, `docverify_reject`, `blacklist_match`. Treat the
+     * set as open — new reasons may be added, so always handle a default.
+     */
+    readonly reason: string;
     readonly livenessResult: Record<string, unknown> | null;
     readonly ageResult: Record<string, unknown> | null;
     readonly ocrResult: Record<string, unknown> | null;
@@ -137,7 +164,13 @@ declare class SessionResult {
     readonly createdAt: string;
     readonly expiresAt: string | null;
     private constructor();
-    /** Session completed successfully (age verification passed). */
+    /**
+     * The user PASSED verification. This is the check to gate on.
+     *
+     * False for a session that ran all the way through the flow but did not
+     * meet the age threshold — that session is `failed` with
+     * {@link reason} `age_below_threshold`.
+     */
     isVerified(): boolean;
     /** Session failed verification. */
     isFailed(): boolean;
@@ -165,7 +198,7 @@ interface InitParams {
      *
      * Must be HTTPS (or `http://localhost` for local development). This is a
      * browser GET redirect, NOT a webhook: the widget appends `status`
-     * (`success` | `failed` | `cancelled`), `token` (the `xtk_` result token)
+     * (`success` | `failed` | `canceled`), `token` (the `xtk_` result token)
      * and `user_id` (if you supplied one) as query parameters. Read `token`
      * from the query string and pass it to {@link Verification.getResult} —
      * never reuse the `xit_` init token for the result lookup.

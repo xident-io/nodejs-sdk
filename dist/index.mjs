@@ -268,14 +268,37 @@ var InitResult = class _InitResult {
 var SessionStatus = {
   Pending: "pending",
   InProgress: "in_progress",
-  Completed: "completed",
+  /**
+   * The PASS verdict: the user met the age threshold and every required
+   * check passed.
+   *
+   * This is a verdict, not a lifecycle marker. A session that ran to the end
+   * of the flow but did not meet the threshold is `Failed`, not this.
+   */
+  Success: "success",
+  /**
+   * @deprecated The API renamed this verdict from `"completed"` to
+   * `"success"` in July 2026, because "completed" described a lifecycle and
+   * was read by at least one integrator as "the flow finished" regardless of
+   * the age result. Use {@link SessionStatus.Success}.
+   *
+   * This alias deliberately carries the NEW value, so existing
+   * `status === SessionStatus.Completed` code keeps returning true for a
+   * verified user. Had it kept the old literal it would still typecheck and
+   * quietly report every verified user as unverified.
+   */
+  Completed: "success",
   Failed: "failed",
-  /** Result-DTO status (American spelling). The callback param is `cancelled`. */
   Canceled: "canceled",
   Claimed: "claimed"
 };
+var LEGACY_SUCCESS = "completed";
+function normalizeStatus(raw) {
+  const value = raw === LEGACY_SUCCESS ? SessionStatus.Success : raw;
+  return Object.values(SessionStatus).includes(value) ? value : null;
+}
 var TERMINAL_STATUSES = /* @__PURE__ */ new Set([
-  SessionStatus.Completed,
+  SessionStatus.Success,
   SessionStatus.Failed,
   SessionStatus.Canceled,
   SessionStatus.Claimed
@@ -289,6 +312,15 @@ var SessionResult = class _SessionResult {
   /** The `xtk_` result token this session is addressed by. */
   token;
   status;
+  /**
+   * Why a non-success terminal status came out that way. Empty when
+   * {@link status} is `success`.
+   *
+   * Known values: `age_below_threshold`, `dob_unreadable`, `face_mismatch`,
+   * `face_not_detected`, `docverify_reject`, `blacklist_match`. Treat the
+   * set as open — new reasons may be added, so always handle a default.
+   */
+  reason;
   livenessResult;
   ageResult;
   ocrResult;
@@ -303,6 +335,7 @@ var SessionResult = class _SessionResult {
   constructor(data) {
     this.token = data.token;
     this.status = data.status;
+    this.reason = data.reason;
     this.livenessResult = data.livenessResult;
     this.ageResult = data.ageResult;
     this.ocrResult = data.ocrResult;
@@ -315,9 +348,15 @@ var SessionResult = class _SessionResult {
     this.createdAt = data.createdAt;
     this.expiresAt = data.expiresAt;
   }
-  /** Session completed successfully (age verification passed). */
+  /**
+   * The user PASSED verification. This is the check to gate on.
+   *
+   * False for a session that ran all the way through the flow but did not
+   * meet the age threshold — that session is `failed` with
+   * {@link reason} `age_below_threshold`.
+   */
   isVerified() {
-    return this.status === SessionStatus.Completed;
+    return this.status === SessionStatus.Success;
   }
   /** Session failed verification. */
   isFailed() {
@@ -346,12 +385,11 @@ var SessionResult = class _SessionResult {
     return this.ageResult["method"] ?? null;
   }
   static fromObject(data) {
-    const statusStr = String(data["status"] ?? "pending");
-    const validStatuses = Object.values(SessionStatus);
-    const status = validStatuses.includes(statusStr) ? statusStr : SessionStatus.Pending;
+    const status = normalizeStatus(String(data["status"] ?? "pending")) ?? SessionStatus.Pending;
     return new _SessionResult({
       token: String(data["token"] ?? ""),
       status,
+      reason: String(data["reason"] ?? ""),
       livenessResult: data["liveness_result"] ?? null,
       ageResult: data["age_result"] ?? null,
       ocrResult: data["ocr_result"] ?? null,
