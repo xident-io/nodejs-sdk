@@ -223,6 +223,15 @@ interface InitParams {
     metadata?: string;
     /** What to prove: `"age_verification"` (default) or `"id_verification"`. */
     purpose?: VerificationPurpose;
+    /**
+     * Overrides the rule engine's choice of methods for this session:
+     * `'auto'` (default), `'document'` to force document + face match, or
+     * `'facial'` to force on-device age estimation.
+     *
+     * Composes with `min_age` rather than replacing it — `'document'` with
+     * `min_age: 21` still enforces 21, it just insists the proof be a document.
+     */
+    verification_mode?: 'auto' | 'document' | 'facial';
     /** Override the number of liveness actions: `"easy"`, `"medium"` or `"hard"`. */
     liveness_difficulty?: LivenessDifficulty;
 }
