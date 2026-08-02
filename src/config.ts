@@ -16,7 +16,7 @@ const DEFAULTS = {
   TIMEOUT: 30_000,
   MAX_RETRIES: 3,
   API_VERSION: 'verify/v1',
-  SDK_VERSION: '1.0.0',
+  SDK_VERSION: '1.3.0',
 } as const;
 
 /**
