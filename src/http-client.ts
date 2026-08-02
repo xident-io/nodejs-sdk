@@ -20,12 +20,24 @@ export type Transport = (
   init: RequestInit,
 ) => Promise<Response>;
 
+/** Pagination block inside the envelope's `meta`, present on list endpoints. */
+interface EnvelopePagination {
+  page?: number;
+  per_page?: number;
+  total?: number;
+  total_pages?: number;
+}
+
 /** Parsed API response envelope. */
 interface ApiEnvelope {
   success: boolean;
   data?: Record<string, unknown>;
   error?: { code: string; message: string };
-  meta?: { request_id?: string; timestamp?: string };
+  meta?: {
+    request_id?: string;
+    timestamp?: string;
+    pagination?: EnvelopePagination;
+  };
 }
 
 /**
@@ -188,7 +200,7 @@ export class HttpClient {
         success: Boolean(parsed['success']),
         data: (parsed['data'] as Record<string, unknown>) ?? undefined,
         error: (parsed['error'] as { code: string; message: string }) ?? undefined,
-        meta: (parsed['meta'] as { request_id?: string; timestamp?: string }) ?? undefined,
+        meta: (parsed['meta'] as ApiEnvelope['meta']) ?? undefined,
       };
     } catch {
       return {

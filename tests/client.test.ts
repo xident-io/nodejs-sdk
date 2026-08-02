@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { Xident } from '../src/client.js';
 import { XidentConfig } from '../src/config.js';
+import { Blacklist } from '../src/resources/blacklist.js';
+import { Face2FA } from '../src/resources/face2fa.js';
 import { Verification } from '../src/resources/verification.js';
 import { Webhooks } from '../src/resources/webhooks.js';
 import { MockTransport } from './helpers/mock-transport.js';
@@ -46,6 +48,22 @@ describe('Xident', () => {
     const w2 = client.webhooks;
     expect(w1).toBeInstanceOf(Webhooks);
     expect(w1).toBe(w2); // Same instance
+  });
+
+  it('should lazily instantiate face2fa resource', () => {
+    const client = new Xident('sk_test_abc');
+    const f1 = client.face2fa;
+    const f2 = client.face2fa;
+    expect(f1).toBeInstanceOf(Face2FA);
+    expect(f1).toBe(f2); // Same instance
+  });
+
+  it('should lazily instantiate blacklist resource', () => {
+    const client = new Xident('sk_test_abc');
+    const b1 = client.blacklist;
+    const b2 = client.blacklist;
+    expect(b1).toBeInstanceOf(Blacklist);
+    expect(b1).toBe(b2); // Same instance
   });
 
   it('should expose config as read-only', () => {
