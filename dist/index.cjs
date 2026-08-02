@@ -21,6 +21,13 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 var index_exports = {};
 __export(index_exports, {
   AuthenticationError: () => AuthenticationError,
+  Blacklist: () => Blacklist,
+  BlacklistEntry: () => BlacklistEntry,
+  BlacklistList: () => BlacklistList,
+  Face2FA: () => Face2FA,
+  Face2FAChallenge: () => Face2FAChallenge,
+  Face2FAEnrollment: () => Face2FAEnrollment,
+  Face2FAStatus: () => Face2FAStatus,
   InitResult: () => InitResult,
   NetworkError: () => NetworkError,
   NotFoundError: () => NotFoundError,
@@ -286,6 +293,329 @@ var HttpClient = class {
   }
 };
 
+// src/responses/blacklist-list.ts
+var BlacklistEntry = class _BlacklistEntry {
+  /** Entry ID — pass to {@link Blacklist.remove} to deactivate it. */
+  id;
+  /** The reason you supplied when adding the entry. */
+  reason;
+  /** How the entry was created (e.g. `"session"`, `"image"`). */
+  source;
+  /** Internal ID of the verification session the face came from, if any. */
+  sessionId;
+  /** When the entry was created (RFC 3339). */
+  createdAt;
+  constructor(data) {
+    this.id = data.id;
+    this.reason = data.reason;
+    this.source = data.source;
+    this.sessionId = data.sessionId;
+    this.createdAt = data.createdAt;
+  }
+  static fromObject(data) {
+    return new _BlacklistEntry({
+      id: Number(data["id"] ?? 0),
+      reason: String(data["reason"] ?? ""),
+      source: String(data["source"] ?? ""),
+      sessionId: data["session_id"] != null ? Number(data["session_id"]) : null,
+      createdAt: String(data["created_at"] ?? "")
+    });
+  }
+};
+var BlacklistList = class _BlacklistList {
+  /** The entries on this page. */
+  entries;
+  /** Pagination metadata. */
+  pagination;
+  constructor(entries, pagination) {
+    this.entries = entries;
+    this.pagination = pagination;
+  }
+  static fromEnvelope(data, pagination) {
+    const rows = Array.isArray(data) ? data : [];
+    return new _BlacklistList(
+      rows.map((row) => BlacklistEntry.fromObject(row)),
+      {
+        page: Number(pagination?.page ?? 1),
+        perPage: Number(pagination?.per_page ?? rows.length),
+        total: Number(pagination?.total ?? rows.length),
+        totalPages: Number(pagination?.total_pages ?? 1)
+      }
+    );
+  }
+};
+
+// src/resources/blacklist.ts
+var Blacklist = class {
+  constructor(http) {
+    this.http = http;
+  }
+  /**
+   * List your active blacklist entries, newest first, paginated.
+   *
+   * Additions are asynchronous — a just-added face appears here once its
+   * embedding has been processed.
+   */
+  async list(params = {}) {
+    const query = {};
+    if (params.page !== void 0) {
+      query["page"] = params.page;
+    }
+    if (params.per_page !== void 0) {
+      query["per_page"] = params.per_page;
+    }
+    const response = await this.http.get("/blacklist", query);
+    return BlacklistList.fromEnvelope(
+      response.data,
+      response.meta?.pagination
+    );
+  }
+  /**
+   * Blacklist the person from one of your verification sessions.
+   *
+   * The server lifts the session's selfie and blacklists that face — you
+   * never handle the image. The session must be terminal (a still-running
+   * session is rejected with a 409 `ValidationError`), and it must have
+   * captured a selfie within the 24h retention window. Async — the entry
+   * appears in {@link list} once processed.
+   */
+  async addBySession(params) {
+    if (!params.session_token) {
+      throw new Error("session_token cannot be empty");
+    }
+    if (!params.reason) {
+      throw new Error("reason cannot be empty");
+    }
+    const response = await this.http.post(
+      "/blacklist/session",
+      params
+    );
+    return { status: String(response.data?.["status"] ?? "") };
+  }
+  /**
+   * Blacklist the face in an image you supply.
+   *
+   * The face embedding is extracted server-side. Async — the entry appears
+   * in {@link list} once processed.
+   */
+  async addByImage(params) {
+    if (!params.image) {
+      throw new Error("image cannot be empty");
+    }
+    if (!params.reason) {
+      throw new Error("reason cannot be empty");
+    }
+    const response = await this.http.post(
+      "/blacklist/image",
+      params
+    );
+    return { status: String(response.data?.["status"] ?? "") };
+  }
+  /**
+   * Remove (deactivate) a blacklist entry — an un-ban.
+   *
+   * The audit record survives server-side; retention hard-deletes the
+   * deactivated biometric data later.
+   */
+  async remove(id) {
+    if (!Number.isInteger(id) || id <= 0) {
+      throw new Error("Blacklist entry ID must be a positive integer");
+    }
+    const response = await this.http.delete(`/blacklist/${id}`);
+    return { message: String(response.data?.["message"] ?? "") };
+  }
+};
+
+// src/responses/face-2fa-challenge.ts
+var Face2FAChallenge = class _Face2FAChallenge {
+  /** Challenge ID — pass to {@link Face2FA.getStatus} to poll the result. */
+  challengeId;
+  /** Initial status — always `"processing"` on a fresh submission. */
+  status;
+  constructor(challengeId, status) {
+    this.challengeId = challengeId;
+    this.status = status;
+  }
+  static fromObject(data) {
+    return new _Face2FAChallenge(
+      String(data["challenge_id"] ?? ""),
+      data["status"] ?? "processing"
+    );
+  }
+};
+
+// src/responses/face-2fa-enrollment.ts
+var Face2FAEnrollment = class _Face2FAEnrollment {
+  /** Whether the user has an active face enrollment. */
+  enrolled;
+  /** When the face was enrolled (RFC 3339), or `null` if not enrolled. */
+  enrolledAt;
+  constructor(enrolled, enrolledAt) {
+    this.enrolled = enrolled;
+    this.enrolledAt = enrolledAt;
+  }
+  static fromObject(data) {
+    return new _Face2FAEnrollment(
+      Boolean(data["enrolled"]),
+      data["enrolled_at"] ?? null
+    );
+  }
+};
+
+// src/responses/face-2fa-status.ts
+var TERMINAL_STATUSES = /* @__PURE__ */ new Set([
+  "completed",
+  "failed",
+  "expired"
+]);
+var Face2FAStatus = class _Face2FAStatus {
+  /** The challenge ID this status is addressed by. */
+  challengeId;
+  /** What the challenge tracks: `"enroll"` or `"verify"`. */
+  kind;
+  status;
+  /**
+   * The verdict: `true` on `completed`, `false` on `failed` / `expired`,
+   * `null` while the challenge is still processing.
+   */
+  passed;
+  /** Failure reason when {@link passed} is `false`, otherwise `null`. */
+  failureReason;
+  /** When the challenge expires if no result lands (RFC 3339). */
+  expiresAt;
+  /** When the challenge reached a terminal state (RFC 3339), or `null`. */
+  completedAt;
+  constructor(data) {
+    this.challengeId = data.challengeId;
+    this.kind = data.kind;
+    this.status = data.status;
+    this.passed = data.passed;
+    this.failureReason = data.failureReason;
+    this.expiresAt = data.expiresAt;
+    this.completedAt = data.completedAt;
+  }
+  /**
+   * The challenge PASSED. This is the check to gate on.
+   *
+   * `false` both for a failed challenge and one still processing — check
+   * {@link isTerminal} first when polling.
+   */
+  hasPassed() {
+    return this.passed === true;
+  }
+  /** Challenge is still being processed — keep polling. */
+  isProcessing() {
+    return this.status === "pending" || this.status === "processing";
+  }
+  /** Challenge has reached a terminal state (no more changes possible). */
+  isTerminal() {
+    return TERMINAL_STATUSES.has(this.status);
+  }
+  static fromObject(data) {
+    const rawStatus = String(data["status"] ?? "processing");
+    const status = ["pending", "processing", "completed", "failed", "expired"].includes(rawStatus) ? rawStatus : "processing";
+    return new _Face2FAStatus({
+      challengeId: String(data["challenge_id"] ?? ""),
+      kind: data["kind"] ?? "verify",
+      status,
+      passed: typeof data["passed"] === "boolean" ? data["passed"] : null,
+      failureReason: data["failure_reason"] ?? null,
+      expiresAt: String(data["expires_at"] ?? ""),
+      completedAt: data["completed_at"] ?? null
+    });
+  }
+};
+
+// src/resources/face2fa.ts
+var Face2FA = class {
+  constructor(http) {
+    this.http = http;
+  }
+  /**
+   * Register (enroll) a face for one of your users.
+   *
+   * Stores — or replaces — the face embedding for `user_id`. Async: poll
+   * {@link getStatus} with the returned challenge ID. Registration is free
+   * of charge.
+   */
+  async register(params) {
+    this.validateSubmitParams(params);
+    const response = await this.http.post(
+      "/2fa/register",
+      params
+    );
+    return Face2FAChallenge.fromObject(response.data ?? {});
+  }
+  /**
+   * Verify a face against the user's enrolled embedding.
+   *
+   * 1:1 comparison, server-side. Async: poll {@link getStatus} with the
+   * returned challenge ID for the pass/fail verdict.
+   */
+  async verify(params) {
+    this.validateSubmitParams(params);
+    const response = await this.http.post(
+      "/2fa/verify",
+      params
+    );
+    return Face2FAChallenge.fromObject(response.data ?? {});
+  }
+  /**
+   * Poll the result of a {@link register} or {@link verify} call.
+   *
+   * Keep polling while `isProcessing()`; gate on `hasPassed()` once
+   * `isTerminal()`. Challenges expire if no result lands before
+   * `expiresAt` — an expired challenge is terminal with `passed: false`
+   * and `failureReason: "expired"`.
+   */
+  async getStatus(challengeId) {
+    if (!challengeId) {
+      throw new Error("Challenge ID cannot be empty");
+    }
+    const response = await this.http.get(
+      `/2fa/status/${encodeURIComponent(challengeId)}`
+    );
+    return Face2FAStatus.fromObject(response.data ?? {});
+  }
+  /**
+   * Check whether a user has a 2FA face enrolled.
+   *
+   * Queries your own opaque user namespace only (tenant-scoped) — use it to
+   * decide whether to offer face 2FA at login.
+   */
+  async getUser(userId) {
+    if (!userId) {
+      throw new Error("User ID cannot be empty");
+    }
+    const response = await this.http.get(
+      `/2fa/users/${encodeURIComponent(userId)}`
+    );
+    return Face2FAEnrollment.fromObject(response.data ?? {});
+  }
+  /**
+   * Delete a user's 2FA face enrollment (GDPR hard delete).
+   *
+   * Idempotent — succeeds whether or not an enrollment existed.
+   */
+  async deleteUser(userId) {
+    if (!userId) {
+      throw new Error("User ID cannot be empty");
+    }
+    const response = await this.http.delete(
+      `/2fa/users/${encodeURIComponent(userId)}`
+    );
+    return { deleted: Boolean(response.data?.["deleted"]) };
+  }
+  validateSubmitParams(params) {
+    if (!params.user_id) {
+      throw new Error("user_id cannot be empty");
+    }
+    if (!params.image) {
+      throw new Error("image cannot be empty");
+    }
+  }
+};
+
 // src/responses/init-result.ts
 var InitResult = class _InitResult {
   /** Short-lived init token (xit_ prefixed, 10-minute TTL). */
@@ -337,14 +667,14 @@ function normalizeStatus(raw) {
   const value = raw === LEGACY_SUCCESS ? SessionStatus.Success : raw;
   return Object.values(SessionStatus).includes(value) ? value : null;
 }
-var TERMINAL_STATUSES = /* @__PURE__ */ new Set([
+var TERMINAL_STATUSES2 = /* @__PURE__ */ new Set([
   SessionStatus.Success,
   SessionStatus.Failed,
   SessionStatus.Canceled,
   SessionStatus.Claimed
 ]);
 function isTerminalStatus(status) {
-  return TERMINAL_STATUSES.has(status);
+  return TERMINAL_STATUSES2.has(status);
 }
 
 // src/responses/session-result.ts
@@ -599,6 +929,8 @@ var Xident = class {
   _http;
   _verification;
   _webhooks;
+  _face2fa;
+  _blacklist;
   /**
    * @param apiKey  Your Xident secret API key (sk_live_xxx or sk_test_xxx)
    * @param options Configuration options
@@ -615,6 +947,14 @@ var Xident = class {
   get webhooks() {
     return this._webhooks ??= new Webhooks();
   }
+  /** Face 2FA resource — enroll and verify faces as a second factor. */
+  get face2fa() {
+    return this._face2fa ??= new Face2FA(this._http);
+  }
+  /** Blacklist resource — manage your tenant's face deny list. */
+  get blacklist() {
+    return this._blacklist ??= new Blacklist(this._http);
+  }
   /** Get the current configuration (read-only). */
   get config() {
     return this._config;
@@ -623,6 +963,13 @@ var Xident = class {
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   AuthenticationError,
+  Blacklist,
+  BlacklistEntry,
+  BlacklistList,
+  Face2FA,
+  Face2FAChallenge,
+  Face2FAEnrollment,
+  Face2FAStatus,
   InitResult,
   NetworkError,
   NotFoundError,

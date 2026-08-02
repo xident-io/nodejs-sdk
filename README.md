@@ -172,6 +172,80 @@ Verify signature and parse the event in one call.
 
 Verify only the signature (returns `true` or throws `ValidationError`).
 
+## Face 2FA
+
+Standalone face-based second factor for your users. Both mutating calls are
+**async**: they return a challenge in `processing` status and you poll
+`getStatus()` for the pass/fail verdict. The API returns pass/fail only —
+never confidence scores or biometric data.
+
+```typescript
+// 1. Enroll a face for one of your users (free of charge)
+const enroll = await xident.face2fa.register({
+  user_id: 'user_123',          // YOUR identifier, opaque to Xident
+  image: base64Selfie,          // base64-encoded face image
+});
+
+// 2. Later, at login: verify a fresh selfie against the enrolled face
+const challenge = await xident.face2fa.verify({
+  user_id: 'user_123',
+  image: base64LoginSelfie,
+});
+
+// 3. Poll for the verdict
+const status = await xident.face2fa.getStatus(challenge.challengeId);
+
+status.isProcessing() // still working — keep polling
+status.isTerminal()   // completed | failed | expired
+status.hasPassed()    // the check to gate on
+status.kind           // "enroll" | "verify"
+status.failureReason  // "invalid_image" | "no_face_detected" | "not_enrolled"
+                      // | "face_mismatch" | "blacklist_match" | "expired"
+                      // | "internal_error" | null
+```
+
+### `face2fa.getUser(userId)` / `face2fa.deleteUser(userId)`
+
+```typescript
+const info = await xident.face2fa.getUser('user_123');
+// info.enrolled    — whether the user has a face enrolled
+// info.enrolledAt  — when, or null
+
+await xident.face2fa.deleteUser('user_123'); // GDPR hard delete, idempotent
+```
+
+## Blacklist
+
+Your tenant's face deny list — a blacklisted face fails any future
+verification with reason `blacklist_match`. Entries are added by **session**
+or **image** only; embeddings are derived server-side and never leave the
+server. Additions are async — the entry appears in `list()` once processed.
+
+```typescript
+// Blacklist the person from one of your completed verification sessions
+// (must be terminal and within the 24h document-retention window):
+await xident.blacklist.addBySession({
+  session_token: 'xvs_...',
+  reason: 'chargeback fraud',
+}); // → { status: "processing" }
+
+// Or blacklist the face in an image you supply:
+await xident.blacklist.addByImage({
+  image: base64Image,
+  reason: 'known fraudster',
+}); // → { status: "processing" }
+
+// List entries (paginated, newest first):
+const page = await xident.blacklist.list({ page: 1, per_page: 20 });
+for (const entry of page.entries) {
+  console.log(entry.id, entry.reason, entry.source, entry.createdAt);
+}
+console.log(page.pagination.total, 'entries in', page.pagination.totalPages, 'pages');
+
+// Un-ban (the audit record survives server-side):
+await xident.blacklist.remove(entryId); // → { message: "blacklist entry removed" }
+```
+
 ## Error Handling
 
 All errors extend `XidentError` with `errorCode`, `requestId`, and `httpStatus`.

@@ -56,7 +56,14 @@ describe('status vocabulary', () => {
   });
 
   it('never hardcodes the retired "completed" literal', () => {
+    // The face 2FA CHALLENGE vocabulary is a different wire enum where
+    // "completed" is the genuine current terminal value (the API's
+    // Face2FAStatusCompleted) — only the SESSION verdict was renamed to
+    // "success". Exempt exactly the file that defines that enum, so any
+    // other reappearance of the literal still fails.
+    const exempt = [join('src', 'responses', 'face-2fa-status.ts')];
     const offenders = files.filter((f) => {
+      if (exempt.some((e) => f.endsWith(e))) return false;
       const code = stripComments(readFileSync(f, 'utf8'));
       // The one legitimate occurrence is the constant naming the legacy wire
       // value so normalizeStatus can map it forward.

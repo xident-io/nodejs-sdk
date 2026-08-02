@@ -1,5 +1,7 @@
 import { XidentConfig, type XidentOptions } from './config.js';
 import { HttpClient, type Transport } from './http-client.js';
+import { Blacklist } from './resources/blacklist.js';
+import { Face2FA } from './resources/face2fa.js';
 import { Verification } from './resources/verification.js';
 import { Webhooks } from './resources/webhooks.js';
 
@@ -29,6 +31,8 @@ export class Xident {
   private readonly _http: HttpClient;
   private _verification?: Verification;
   private _webhooks?: Webhooks;
+  private _face2fa?: Face2FA;
+  private _blacklist?: Blacklist;
 
   /**
    * @param apiKey  Your Xident secret API key (sk_live_xxx or sk_test_xxx)
@@ -47,6 +51,16 @@ export class Xident {
   /** Webhooks resource — verify signatures and parse events. */
   get webhooks(): Webhooks {
     return (this._webhooks ??= new Webhooks());
+  }
+
+  /** Face 2FA resource — enroll and verify faces as a second factor. */
+  get face2fa(): Face2FA {
+    return (this._face2fa ??= new Face2FA(this._http));
+  }
+
+  /** Blacklist resource — manage your tenant's face deny list. */
+  get blacklist(): Blacklist {
+    return (this._blacklist ??= new Blacklist(this._http));
   }
 
   /** Get the current configuration (read-only). */
