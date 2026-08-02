@@ -10,13 +10,22 @@ export interface XidentOptions {
   headers?: Record<string, string>;
 }
 
+/**
+ * Replaced at build time with the `version` field of package.json.
+ *
+ * Both tsup.config.ts (published bundles) and vitest.config.ts (tests) read
+ * that field and pass it through the bundler's `define` option, so this
+ * identifier never exists at runtime and cannot drift from the manifest.
+ */
+declare const __XIDENT_SDK_VERSION__: string;
+
 /** Default configuration values. */
 const DEFAULTS = {
   BASE_URL: 'https://api.xident.io',
   TIMEOUT: 30_000,
   MAX_RETRIES: 3,
   API_VERSION: 'verify/v1',
-  SDK_VERSION: '1.3.0',
+  SDK_VERSION: __XIDENT_SDK_VERSION__,
 } as const;
 
 /**

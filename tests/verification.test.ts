@@ -64,6 +64,23 @@ describe('Verification', () => {
       expect(mock.lastRequest?.url).toContain('/verify/v1/init');
       expect(mock.lastRequest?.method).toBe('POST');
     });
+
+    it('should return empty fields when a success envelope carries no data', async () => {
+      // `{"success": true}` with no `data` key is a malformed but plausible
+      // response (a gateway rewriting the body, an API bug). It must produce an
+      // InitResult with empty strings rather than throw on undefined.
+      const mock = new MockTransport();
+      mock.queueResponse(200, { success: true });
+
+      const client = createClient(mock);
+      const result = await client.verification.init({
+        callback_url: 'https://example.com/cb',
+      });
+
+      expect(result).toBeInstanceOf(InitResult);
+      expect(result.token).toBe('');
+      expect(result.verifyUrl).toBe('');
+    });
   });
 
   describe('getResult()', () => {
@@ -118,6 +135,18 @@ describe('Verification', () => {
 
       expect(mock.lastRequest?.url).toContain('/verify/v1/result/tok_abc');
       expect(mock.lastRequest?.method).toBe('GET');
+    });
+
+    it('should not report a pass when a success envelope carries no data', async () => {
+      // Fail closed: a data-less envelope must never look like a verified user.
+      const mock = new MockTransport();
+      mock.queueResponse(200, { success: true });
+
+      const client = createClient(mock);
+      const result = await client.verification.getResult('xtk_abc');
+
+      expect(result).toBeInstanceOf(SessionResult);
+      expect(result.isVerified()).toBe(false);
     });
   });
 });

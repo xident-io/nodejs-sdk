@@ -245,5 +245,17 @@ describe('Webhooks', () => {
       expect(event.id).toBeNull();
       expect(event.created).toBeNull();
     });
+
+    it('should yield an empty type when neither type nor event_type is present', () => {
+      // Consumers switch on `event.type`. An untyped payload must arrive as ''
+      // — a value no case matches — rather than the string "undefined", which
+      // would be a plausible-looking event name.
+      const event = webhooks.parseEvent(JSON.stringify({ data: { a: 1 } }));
+
+      expect(event.type).toBe('');
+      expect(event.data).toEqual({ a: 1 });
+      expect(event.id).toBeNull();
+      expect(event.created).toBeNull();
+    });
   });
 });

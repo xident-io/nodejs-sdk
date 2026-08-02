@@ -246,6 +246,57 @@ describe('HttpClient', () => {
         expect(err.errorCode).toBe('PARSE_ERROR');
       }
     });
+
+    it('should fall back to placeholders when the error envelope has no error block', async () => {
+      // `{"success": false}` with nothing else. The thrown error must still
+      // carry a usable message and an empty code rather than "undefined".
+      const mock = new MockTransport();
+      mock.queueResponse(400, { success: false });
+      const client = createClient(mock, { maxRetries: 0 });
+
+      const error = await client.get('/test').catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(ValidationError);
+      expect((error as ValidationError).message).toBe('Unknown error');
+      expect((error as ValidationError).errorCode).toBe('');
+      expect((error as ValidationError).requestId).toBeNull();
+    });
+
+    it('should leave retryAfter null on a 429 with no Retry-After header', async () => {
+      const mock = new MockTransport();
+      mock.queueResponse(429, {
+        success: false,
+        error: { code: 'RATE_LIMITED', message: 'Too many requests' },
+      });
+      const client = createClient(mock, { maxRetries: 0 });
+
+      const error = await client.get('/test').catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(RateLimitError);
+      expect((error as RateLimitError).retryAfter).toBeNull();
+    });
+
+    it('should leave retryAfter null when Retry-After is not a number', async () => {
+      // Retry-After also permits an HTTP-date. parseInt on one yields NaN, and
+      // handing NaN to a caller's `setTimeout(retryAfter * 1000)` would retry
+      // immediately and hammer an API that just asked us to back off.
+      const mock = new MockTransport();
+      mock.queueResponse(
+        429,
+        {
+          success: false,
+          error: { code: 'RATE_LIMITED', message: 'Too many requests' },
+        },
+        { 'retry-after': 'Wed, 21 Oct 2026 07:28:00 GMT' },
+      );
+      const client = createClient(mock, { maxRetries: 0 });
+
+      const error = await client.get('/test').catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(RateLimitError);
+      expect((error as RateLimitError).retryAfter).toBeNull();
+      expect((error as RateLimitError).retryAfter).not.toBeNaN();
+    });
   });
 
   describe('retry logic', () => {
@@ -345,6 +396,63 @@ describe('HttpClient', () => {
 
       await expect(client.get('/test')).rejects.toThrow(ServerError);
       expect(mock.requestCount).toBe(1);
+    });
+
+    it('should surface a XidentError from the transport without retrying', async () => {
+      // A custom transport (proxy, signing wrapper, test double) may throw an
+      // SDK error of its own. Wrapping that in NetworkError would bury the real
+      // cause, and retrying it would repeat a request that can never succeed.
+      let calls = 0;
+      const transport = async (): Promise<Response> => {
+        calls++;
+        throw new AuthenticationError('proxy rejected the key', 'PROXY_AUTH', 'req_1', 401);
+      };
+      const config = new XidentConfig('sk_test_abc', { maxRetries: 3 });
+      const client = new HttpClient(config, transport);
+
+      const error = await client.get('/test').catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(AuthenticationError);
+      expect(error).not.toBeInstanceOf(NetworkError);
+      expect((error as AuthenticationError).message).toBe('proxy rejected the key');
+      expect((error as AuthenticationError).errorCode).toBe('PROXY_AUTH');
+      // Rethrown on the first attempt — never retried.
+      expect(calls).toBe(1);
+    });
+
+    it('should wrap a non-Error thrown by the transport', async () => {
+      // A transport built on a callback library, or one that does
+      // `throw response`, can reject with something that is not an Error.
+      // Reading `.message` off it would give undefined.
+      const transport = async (): Promise<Response> => {
+        throw 'socket hang up';
+      };
+      const config = new XidentConfig('sk_test_abc', { maxRetries: 0 });
+      const client = new HttpClient(config, transport);
+
+      const error = await client.get('/test').catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(NetworkError);
+      expect((error as NetworkError).message).toBe('Unknown network error');
+      expect((error as NetworkError).cause).toBe('socket hang up');
+      expect((error as NetworkError).errorCode).toBe('NETWORK_ERROR');
+    });
+
+    it('should fail with NetworkError when maxRetries is not a number', async () => {
+      // `maxRetries: parseInt(process.env.X)` yields NaN when the variable is
+      // unset. `attempt <= NaN` is false, so the retry loop never runs a single
+      // attempt and falls through to the post-loop guard.
+      const mock = new MockTransport();
+      mock.queueSuccess({ ok: true });
+      const config = new XidentConfig('sk_test_abc', { maxRetries: Number.NaN });
+      const client = new HttpClient(config, mock.fetch);
+
+      const error = await client.get('/test').catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(NetworkError);
+      expect((error as NetworkError).message).toBe('Request failed after retries');
+      // The request was never actually attempted.
+      expect(mock.requestCount).toBe(0);
     });
   });
 

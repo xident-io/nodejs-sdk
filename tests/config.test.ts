@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { XidentConfig } from '../src/config.js';
+
+const pkg = JSON.parse(readFileSync('package.json', 'utf8')) as { version: string };
 
 describe('XidentConfig', () => {
   it('should create with valid API key', () => {
@@ -67,11 +70,16 @@ describe('XidentConfig', () => {
 
   it('should compute userAgent with SDK and Node version', () => {
     const config = new XidentConfig('sk_test_abc');
-    expect(config.userAgent).toMatch(/^Xident-Node\/1\.0\.0 Node\/v/);
+    expect(config.userAgent).toBe(`Xident-Node/${pkg.version} Node/${process.version}`);
+    expect(config.userAgent).toMatch(/^Xident-Node\/\d+\.\d+\.\d+ Node\/v/);
   });
 
   it('should expose SDK_VERSION as a static constant', () => {
-    expect(XidentConfig.SDK_VERSION).toBe('1.0.0');
+    // Injected from package.json at build time, so this is a real anti-drift
+    // guard: hardcoding a literal back into src/config.ts fails here the
+    // moment package.json moves on.
+    expect(XidentConfig.SDK_VERSION).toBe(pkg.version);
+    expect(XidentConfig.SDK_VERSION).toMatch(/^\d+\.\d+\.\d+/);
   });
 
   it('should expose API_VERSION as a static constant', () => {

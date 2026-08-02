@@ -15,7 +15,7 @@ interface XidentOptions {
  * Mirrors the PHP SDK's Config class — readonly, validated at construction time.
  */
 declare class XidentConfig {
-    static readonly SDK_VERSION: "1.0.0";
+    static readonly SDK_VERSION: string;
     static readonly API_VERSION: "verify/v1";
     readonly apiKey: string;
     readonly baseUrl: string;
@@ -623,7 +623,7 @@ interface XidentClientOptions extends XidentOptions {
  * ```
  */
 declare class Xident {
-    static readonly VERSION: "1.0.0";
+    static readonly VERSION: string;
     private readonly _config;
     private readonly _http;
     private _verification?;

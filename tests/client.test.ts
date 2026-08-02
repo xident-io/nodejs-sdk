@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { Xident } from '../src/client.js';
 import { XidentConfig } from '../src/config.js';
 import { Blacklist } from '../src/resources/blacklist.js';
@@ -31,7 +32,9 @@ describe('Xident', () => {
   });
 
   it('should expose static VERSION', () => {
-    expect(Xident.VERSION).toBe('1.0.0');
+    const pkg = JSON.parse(readFileSync('package.json', 'utf8')) as { version: string };
+    expect(Xident.VERSION).toBe(pkg.version);
+    expect(Xident.VERSION).toBe(XidentConfig.SDK_VERSION);
   });
 
   it('should lazily instantiate verification resource', () => {

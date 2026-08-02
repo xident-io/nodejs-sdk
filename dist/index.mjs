@@ -4,7 +4,7 @@ var DEFAULTS = {
   TIMEOUT: 3e4,
   MAX_RETRIES: 3,
   API_VERSION: "verify/v1",
-  SDK_VERSION: "1.0.0"
+  SDK_VERSION: "1.3.0"
 };
 var XidentConfig = class _XidentConfig {
   static SDK_VERSION = DEFAULTS.SDK_VERSION;

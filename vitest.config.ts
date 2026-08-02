@@ -1,6 +1,13 @@
 import { defineConfig } from 'vitest/config';
+import { version } from './package.json';
 
 export default defineConfig({
+  // Mirrors the `define` in tsup.config.ts so `__XIDENT_SDK_VERSION__` resolves
+  // under test exactly as it does in a published bundle — and from the same
+  // source, package.json, so a test asserting the version asserts the shipped one.
+  define: {
+    __XIDENT_SDK_VERSION__: JSON.stringify(version),
+  },
   test: {
     globals: true,
     include: ['tests/**/*.test.ts'],
@@ -13,12 +20,15 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['src/**/*.ts'],
-      exclude: ['src/index.ts'],
+      // src/index.ts used to be excluded. It is the package's entire public
+      // surface — a barrel of re-exports — so excluding it hid the one thing
+      // consumers actually depend on: that every documented name resolves.
+      // tests/index.test.ts covers it instead.
       thresholds: {
-        statements: 95,
-        branches: 90,
-        functions: 95,
-        lines: 95,
+        statements: 100,
+        branches: 100,
+        functions: 100,
+        lines: 100,
       },
     },
   },
