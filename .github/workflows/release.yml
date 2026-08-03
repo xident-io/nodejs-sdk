@@ -1,0 +1,46 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  version-guard:
+    name: Version guard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      # This is the only moment where the tag and the source tree are both
+      # known, which is why the package.json/tag comparison has to happen
+      # here.
+      #
+      # github.ref_name is handed to us by GitHub, so it needs no git history:
+      # the default shallow, tagless checkout above is enough. A test that
+      # instead ran `git describe` would fail here and pass on a laptop.
+      #
+      # The comparison itself lives in tests/release-guard.test.ts rather
+      # than in this file, so the rule is TypeScript under review, not shell.
+      - name: package.json version must match the tag
+        env:
+          XIDENT_RELEASE_VERSION: ${{ github.ref_name }}
+        run: npx vitest run tests/release-guard.test.ts
+
+      - name: Full test suite
+        run: npm test
+
+      - name: Build
+        run: npm run build

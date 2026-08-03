@@ -73,7 +73,7 @@ describe('public entry point', () => {
     mock.queueSuccess({
       token: 'xtk_abc',
       status: 'success',
-      age_result: { verified_bracket: 18, method: 'ml_fast' },
+      checks: { age: { performed: true, passed: true, gate: 18 } },
       created_at: '2026-01-01T00:00:00Z',
     });
 

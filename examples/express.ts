@@ -101,14 +101,14 @@ app.post('/webhooks/xident', express.raw({ type: 'application/json' }), (req, re
     const event = xident.webhooks.constructEvent(req.body.toString(), signature, secret);
 
     switch (event.type) {
-      case 'verification.completed':
-        console.log('User verified! Session:', event.data['session_id']);
+      case 'session.success':
+        console.log('User verified! Session:', event.data['token']);
         break;
-      case 'verification.failed':
-        console.log('Verification failed:', event.data['session_id']);
+      case 'session.failed':
+        console.log('Verification failed:', event.data['token']);
         break;
-      case 'verification.expired':
-        console.log('Session expired:', event.data['session_id']);
+      case 'session.canceled':
+        console.log('Session canceled:', event.data['token']);
         break;
     }
 

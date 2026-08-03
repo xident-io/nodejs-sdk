@@ -27,7 +27,13 @@ export {
 
 // Responses
 export { InitResult } from './responses/init-result.js';
-export { SessionResult } from './responses/session-result.js';
+export {
+  SessionResult,
+  type CheckResult,
+  type AgeGateCheckResult,
+  type DocumentCheckResult,
+  type ResultChecks,
+} from './responses/session-result.js';
 export { Face2FAChallenge } from './responses/face-2fa-challenge.js';
 export {
   Face2FAStatus,

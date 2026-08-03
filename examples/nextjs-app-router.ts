@@ -109,11 +109,14 @@ export async function POST(req: NextRequest) {
  *     );
  *
  *     switch (event.type) {
- *       case 'verification.completed':
+ *       case 'session.success':
  *         // Update user record in your database
  *         break;
- *       case 'verification.failed':
+ *       case 'session.failed':
  *         // Handle failure
+ *         break;
+ *       case 'session.canceled':
+ *         // Handle cancellation
  *         break;
  *     }
  *

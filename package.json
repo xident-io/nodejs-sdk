@@ -1,6 +1,6 @@
 {
   "name": "@xident/node",
-  "version": "1.3.0",
+  "version": "2.0.0",
   "description": "Official Xident Node.js SDK for age and identity verification",
   "license": "MIT",
   "author": "Xident <support@xident.io>",
