@@ -10,6 +10,43 @@ Official Node.js SDK for [Xident](https://xident.io) age and identity verificati
 npm install @xident/node
 ```
 
+## v2.0.0 — Breaking Changes
+
+`SessionResult` (the return value of `verification.getResult()`, and the
+shape of every webhook's `data` field) moved to the API's frozen v1 result
+contract. The old blob-style fields are gone, replaced by a typed `checks`
+object:
+
+| Removed | Replaced by |
+|---|---|
+| `result.livenessResult` (raw object) | `result.checks.liveness.performed` / `.passed` |
+| `result.ageResult` (raw object) | `result.checks.age.performed` / `.passed` / `.gate` |
+| `result.ocrResult` (raw object) | `result.checks.document.performed` / `.passed` / `.documentType` / `.country` |
+| `result.faceMatchResult` (raw object) | `result.checks.faceMatch.performed` / `.passed` |
+| `result.ocrTaskId` | *(removed — was never part of the frozen contract)* |
+| `result.countryCode` | `result.checks.document.country` |
+| `result.regime` | *(removed — was never part of the frozen contract)* |
+| `result.requiredMethods` | *(removed — was never part of the frozen contract)* |
+| `result.remainingAttempts` | *(removed — was never part of the frozen contract)* |
+
+New fields: `result.verified` (server-derived mirror of `status === "success"`
+— prefer `isVerified()`), `result.verificationMode`, `result.externalUserId`,
+`result.completedAt`.
+
+`ageBracket()` and `method()` keep their signatures but now read from
+`checks` — `ageBracket()` returns `checks.age.gate` **only when
+`checks.age.passed` is true**, `null` otherwise; `method()` returns
+`verificationMode`. `isVerified()` is unchanged: still `status === "success"`.
+
+Webhook event names were already `session.success` / `session.failed` /
+`session.canceled` server-side; this release just fixes the SDK's own
+docs/examples, which still showed the retired `verification.completed` /
+`verification.failed` names from before that rename.
+
+This SDK still tolerates payloads from a deployment predating this change —
+`fromObject()` never throws on a missing `checks` object, it falls back to an
+all-`performed: false` zero value.
+
 ## Quick Start
 
 ```typescript
@@ -119,14 +156,23 @@ query parameter alone.
 ```typescript
 const result = await xident.verification.getResult(resultToken); // xtk_...
 
-result.token         // the xtk_ result token
-result.isVerified()  // true if completed successfully
-result.isFailed()    // true if verification failed
-result.isPending()   // true if still in progress
-result.isTerminal()  // true if no more changes possible
-result.ageBracket()  // 12, 15, 18, 21, or 25 (or null)
-result.method()      // "ml_fast", "ocr", etc. (or null)
-result.status        // "pending" | "in_progress" | "completed" | "failed" | "canceled" | "claimed"
+result.token             // the xtk_ result token
+result.isVerified()      // true if verification succeeded
+result.isFailed()        // true if verification failed
+result.isPending()       // true if still in progress
+result.isTerminal()      // true if no more changes possible
+result.ageBracket()      // 12, 15, 18, 21, or 25 — only when the age check passed, else null
+result.method()          // the verification_mode, e.g. "full" or "token" (or null)
+result.reason            // e.g. "age_below_threshold" (empty string on success)
+result.externalUserId    // your user_id, if you supplied one (or null)
+result.checks.liveness   // { performed, passed }
+result.checks.age        // { performed, passed, gate }  — gate is the age threshold tested against
+result.checks.document   // { performed, passed, documentType, country }
+result.checks.faceMatch  // { performed, passed }
+result.createdAt         // RFC 3339
+result.completedAt       // RFC 3339, or null while not yet terminal
+result.expiresAt         // RFC 3339, or null
+result.status            // "pending" | "in_progress" | "success" | "failed" | "canceled" | "claimed"
 ```
 
 ## Webhooks (optional)
@@ -149,11 +195,14 @@ app.post('/webhooks/xident', express.raw({ type: 'application/json' }), (req, re
     );
 
     switch (event.type) {
-      case 'verification.completed':
+      case 'session.success':
         // Handle success
         break;
-      case 'verification.failed':
+      case 'session.failed':
         // Handle failure
+        break;
+      case 'session.canceled':
+        // Handle cancellation
         break;
     }
 

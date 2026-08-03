@@ -3,7 +3,7 @@ import { ValidationError } from '../errors/index.js';
 
 /** Parsed webhook event. */
 export interface WebhookEvent {
-  /** Event type (e.g. "verification.completed"). */
+  /** Event type (e.g. "session.success", "session.failed", "session.canceled"). */
   type: string;
   /** Event payload data. */
   data: Record<string, unknown>;

@@ -104,10 +104,10 @@ fastify.post('/webhooks/xident', {
     fastify.log.info({ type: event.type, data: event.data }, 'Webhook received');
 
     switch (event.type) {
-      case 'verification.completed':
+      case 'session.success':
         // Update user record
         break;
-      case 'verification.failed':
+      case 'session.failed':
         // Handle failure
         break;
     }

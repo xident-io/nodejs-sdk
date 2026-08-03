@@ -1,17 +1,119 @@
 import { SessionStatus, isTerminalStatus, normalizeStatus } from '../enums.js';
 
 /**
- * Verification session result — the response of `GET /verify/v1/result/{token}`.
+ * Pass/fail summary of one verification check. `performed: false` always
+ * means "not run" — never "run and failed". No per-check detail (risk
+ * scores, forensic evidence) crosses this boundary; the API's internal
+ * blobs stay internal.
+ */
+export interface CheckResult {
+  performed: boolean;
+  passed: boolean;
+}
+
+/**
+ * Adds {@link gate}: the age threshold being tested against (e.g. 18), not
+ * the subject's actual age. `null` when the check was not performed or the
+ * API omitted the threshold.
+ */
+export interface AgeGateCheckResult extends CheckResult {
+  gate: number | null;
+}
+
+/**
+ * Adds the two document-path facts a tenant can act on without ever seeing
+ * the document image or the OCR evidence behind the decision.
+ */
+export interface DocumentCheckResult extends CheckResult {
+  documentType: string | null;
+  country: string | null;
+}
+
+/** The four checks a verification session can run. */
+export interface ResultChecks {
+  liveness: CheckResult;
+  age: AgeGateCheckResult;
+  document: DocumentCheckResult;
+  faceMatch: CheckResult;
+}
+
+/**
+ * `value` narrowed to a plain object, or `{}` for anything else (`null`,
+ * `undefined`, a string, a number, an array...). Lets every parse helper
+ * below index into its input without a null check at every call site, and
+ * without ever throwing on a malformed or absent field.
+ */
+function asObject(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
+}
+
+function parseCheck(raw: unknown): CheckResult {
+  const obj = asObject(raw);
+  return {
+    performed: Boolean(obj['performed']),
+    passed: Boolean(obj['passed']),
+  };
+}
+
+function parseAgeCheck(raw: unknown): AgeGateCheckResult {
+  const obj = asObject(raw);
+  return {
+    performed: Boolean(obj['performed']),
+    passed: Boolean(obj['passed']),
+    gate: obj['gate'] != null ? Number(obj['gate']) : null,
+  };
+}
+
+function parseDocumentCheck(raw: unknown): DocumentCheckResult {
+  const obj = asObject(raw);
+  return {
+    performed: Boolean(obj['performed']),
+    passed: Boolean(obj['passed']),
+    documentType: (obj['document_type'] as string) ?? null,
+    country: (obj['country'] as string) ?? null,
+  };
+}
+
+/**
+ * Parses the `checks` object of the v1 result contract. A pre-v1 (OLD
+ * verbose) payload carries no `checks` key at all — that, a `null` value, or
+ * any other non-object all fall back to {@link asObject}'s `{}`, which each
+ * sub-parser below in turn falls back on to produce an all-false/all-null
+ * zero-value check, rather than throwing. That keeps an SDK talking to an
+ * older/self-hosted deployment working.
+ */
+function parseChecks(raw: unknown): ResultChecks {
+  const obj = asObject(raw);
+  return {
+    liveness: parseCheck(obj['liveness']),
+    age: parseAgeCheck(obj['age']),
+    document: parseDocumentCheck(obj['document']),
+    faceMatch: parseCheck(obj['face_match']),
+  };
+}
+
+/**
+ * Verification session result — the `data` of `GET /verify/v1/result/{token}`
+ * (the site owner's secret-key view), also mirrored verbatim into every
+ * webhook's `data` field. This is the FROZEN v1 contract: additive-only going
+ * forward — see `api/internal/domain/services/session_result_view.go` and
+ * memory `v1-result-contract-frozen`.
  *
- * Every field here maps 1:1 to a field the `/result` DTO actually returns. The
- * lookup key is the `xtk_` result token the widget appended to your
- * `callback_url` (exposed again here as {@link SessionResult.token}), never the
- * `xit_` init token. Use the helper methods to check the verification outcome.
+ * The lookup key is the `xtk_` result token the widget appended to your
+ * `callback_url` (exposed again here as {@link SessionResult.token}), never
+ * the `xit_` init token. Use the helper methods to check the verification
+ * outcome.
  */
 export class SessionResult {
   /** The `xtk_` result token this session is addressed by. */
   readonly token: string;
   readonly status: SessionStatus;
+  /**
+   * Server-derived mirror of `status === "success"`. Prefer
+   * {@link isVerified} — it is what this class actually gates on, and stays
+   * correct even against a payload where the two ever disagreed.
+   */
+  readonly verified: boolean;
   /**
    * Why a non-success terminal status came out that way. Empty when
    * {@link status} is `success`.
@@ -21,52 +123,49 @@ export class SessionResult {
    * set as open — new reasons may be added, so always handle a default.
    */
   readonly reason: string;
-  readonly livenessResult: Record<string, unknown> | null;
-  readonly ageResult: Record<string, unknown> | null;
-  readonly ocrResult: Record<string, unknown> | null;
-  readonly faceMatchResult: Record<string, unknown> | null;
-  readonly ocrTaskId: string | null;
-  readonly countryCode: string | null;
-  readonly regime: string | null;
-  readonly requiredMethods: string[] | null;
-  readonly remainingAttempts: number | null;
+  /**
+   * The billing/verification kind this session resolved to (e.g. `"full"`
+   * for a document+biometric run, `"token"` for a cheap Xident-ID token
+   * reuse). `null` if the API didn't send one.
+   */
+  readonly verificationMode: string | null;
+  /** Your internal user ID, if you supplied one to `init()`. */
+  readonly externalUserId: string | null;
+  /** The pass/fail summary of the four checks a session can run. */
+  readonly checks: ResultChecks;
   readonly createdAt: string;
+  readonly completedAt: string | null;
   readonly expiresAt: string | null;
 
   private constructor(data: {
     token: string;
     status: SessionStatus;
+    verified: boolean;
     reason: string;
-    livenessResult: Record<string, unknown> | null;
-    ageResult: Record<string, unknown> | null;
-    ocrResult: Record<string, unknown> | null;
-    faceMatchResult: Record<string, unknown> | null;
-    ocrTaskId: string | null;
-    countryCode: string | null;
-    regime: string | null;
-    requiredMethods: string[] | null;
-    remainingAttempts: number | null;
+    verificationMode: string | null;
+    externalUserId: string | null;
+    checks: ResultChecks;
     createdAt: string;
+    completedAt: string | null;
     expiresAt: string | null;
   }) {
     this.token = data.token;
     this.status = data.status;
+    this.verified = data.verified;
     this.reason = data.reason;
-    this.livenessResult = data.livenessResult;
-    this.ageResult = data.ageResult;
-    this.ocrResult = data.ocrResult;
-    this.faceMatchResult = data.faceMatchResult;
-    this.ocrTaskId = data.ocrTaskId;
-    this.countryCode = data.countryCode;
-    this.regime = data.regime;
-    this.requiredMethods = data.requiredMethods;
-    this.remainingAttempts = data.remainingAttempts;
+    this.verificationMode = data.verificationMode;
+    this.externalUserId = data.externalUserId;
+    this.checks = data.checks;
     this.createdAt = data.createdAt;
+    this.completedAt = data.completedAt;
     this.expiresAt = data.expiresAt;
   }
 
   /**
    * The user PASSED verification. This is the check to gate on.
+   *
+   * Derived from {@link status}, not the wire {@link verified} mirror —
+   * status is the single value the server can't contradict itself on.
    *
    * False for a session that ran all the way through the flow but did not
    * meet the age threshold — that session is `failed` with
@@ -94,20 +193,17 @@ export class SessionResult {
     return isTerminalStatus(this.status);
   }
 
-  /** The verified age bracket (12, 15, 18, 21, 25) or null if not yet determined. */
+  /**
+   * The verified age bracket (12, 15, 18, 21, 25), or `null` if the age
+   * check didn't pass (or wasn't performed at all).
+   */
   ageBracket(): number | null {
-    if (!this.ageResult) return null;
-    const bracket = this.ageResult['verified_bracket'];
-    if (bracket != null) return Number(bracket);
-    const estimated = this.ageResult['estimated_age'];
-    if (estimated != null) return Number(estimated);
-    return null;
+    return this.checks.age.passed ? this.checks.age.gate : null;
   }
 
-  /** How the age was verified (e.g. "ml_fast", "ocr", "self_declaration"). */
+  /** How this session was verified — an alias for {@link verificationMode}. */
   method(): string | null {
-    if (!this.ageResult) return null;
-    return (this.ageResult['method'] as string) ?? null;
+    return this.verificationMode;
   }
 
   static fromObject(data: Record<string, unknown>): SessionResult {
@@ -122,20 +218,13 @@ export class SessionResult {
     return new SessionResult({
       token: String(data['token'] ?? ''),
       status,
+      verified: Boolean(data['verified']),
       reason: String(data['reason'] ?? ''),
-      livenessResult: (data['liveness_result'] as Record<string, unknown>) ?? null,
-      ageResult: (data['age_result'] as Record<string, unknown>) ?? null,
-      ocrResult: (data['ocr_result'] as Record<string, unknown>) ?? null,
-      faceMatchResult: (data['face_match_result'] as Record<string, unknown>) ?? null,
-      ocrTaskId: (data['ocr_task_id'] as string) ?? null,
-      countryCode: (data['country_code'] as string) ?? null,
-      regime: (data['regime'] as string) ?? null,
-      requiredMethods: (data['required_methods'] as string[]) ?? null,
-      remainingAttempts:
-        data['remaining_attempts'] != null
-          ? Number(data['remaining_attempts'])
-          : null,
+      verificationMode: (data['verification_mode'] as string) ?? null,
+      externalUserId: (data['external_user_id'] as string) ?? null,
+      checks: parseChecks(data['checks']),
       createdAt: String(data['created_at'] ?? ''),
+      completedAt: (data['completed_at'] as string) ?? null,
       expiresAt: (data['expires_at'] as string) ?? null,
     });
   }

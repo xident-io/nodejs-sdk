@@ -89,7 +89,8 @@ describe('Verification', () => {
       mock.queueSuccess({
         token: 'xtk_abc',
         status: 'success',
-        age_result: { verified_bracket: 18, method: 'ml_fast' },
+        verification_mode: 'full',
+        checks: { age: { performed: true, passed: true, gate: 18 } },
         created_at: '2026-01-01T00:00:00Z',
       });
 
@@ -101,7 +102,7 @@ describe('Verification', () => {
       expect(result.token).toBe('xtk_abc');
       expect(result.isVerified()).toBe(true);
       expect(result.ageBracket()).toBe(18);
-      expect(result.method()).toBe('ml_fast');
+      expect(result.method()).toBe('full');
     });
 
     it('should URL-encode the token', async () => {
