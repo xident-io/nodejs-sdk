@@ -110,9 +110,6 @@ fastify.post('/webhooks/xident', {
       case 'session.failed':
         // Handle failure
         break;
-      case 'session.canceled':
-        // Handle cancellation
-        break;
     }
 
     return { received: true };

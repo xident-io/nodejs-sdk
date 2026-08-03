@@ -107,8 +107,8 @@ app.post('/webhooks/xident', express.raw({ type: 'application/json' }), (req, re
       case 'session.failed':
         console.log('Verification failed:', event.data['token']);
         break;
-      case 'session.canceled':
-        console.log('Session canceled:', event.data['token']);
+      case 'session.expired':
+        console.log('Session expired:', event.data['token']);
         break;
     }
 

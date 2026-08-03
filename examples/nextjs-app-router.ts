@@ -115,9 +115,6 @@ export async function POST(req: NextRequest) {
  *       case 'session.failed':
  *         // Handle failure
  *         break;
- *       case 'session.canceled':
- *         // Handle cancellation
- *         break;
  *     }
  *
  *     return NextResponse.json({ received: true });
