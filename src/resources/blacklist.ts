@@ -12,9 +12,13 @@ export interface BlacklistListParams {
 /** Parameters for {@link Blacklist.addBySession}. */
 export interface BlacklistAddBySessionParams {
   /**
-   * Token of one of YOUR verification sessions (max 100 chars). The session
-   * must have reached a terminal state, and its selfie must still be within
-   * the 24h document-retention window.
+   * Token of one of YOUR terminal DOCUMENT verification sessions (max 100
+   * chars). Works for 12 months after the session: the face embedding is
+   * retained for that period and then permanently deleted.
+   *
+   * A browser-only (Path A) session is rejected with
+   * `SESSION_HAS_NO_FACE_DATA`; one past retention with
+   * `SESSION_FACE_DATA_EXPIRED`.
    */
   session_token: string;
   /** Why this face is being blacklisted (max 500 chars). */
@@ -81,11 +85,11 @@ export class Blacklist {
   /**
    * Blacklist the person from one of your verification sessions.
    *
-   * The server lifts the session's selfie and blacklists that face — you
+   * The server derives the face from the session and blacklists it — you
    * never handle the image. The session must be terminal (a still-running
-   * session is rejected with a 409 `ValidationError`), and it must have
-   * captured a selfie within the 24h retention window. Async — the entry
-   * appears in {@link list} once processed.
+   * session is rejected with a 409 `ValidationError`) and must be a DOCUMENT
+   * verification; blacklisting works for 12 months after it. Async — the
+   * entry appears in {@link list} once processed.
    */
   async addBySession(
     params: BlacklistAddBySessionParams,
