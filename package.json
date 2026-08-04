@@ -52,9 +52,10 @@
     "prepare": "npm run build"
   },
   "devDependencies": {
+    "@types/node": "^20.19.43",
+    "@vitest/coverage-v8": "^3.0",
     "tsup": "^8.4",
     "typescript": "^5.7",
-    "vitest": "^3.0",
-    "@vitest/coverage-v8": "^3.0"
+    "vitest": "^3.0"
   }
 }
