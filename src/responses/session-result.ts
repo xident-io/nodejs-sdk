@@ -129,6 +129,13 @@ export class SessionResult {
    * reuse). `null` if the API didn't send one.
    */
   readonly verificationMode: string | null;
+  /**
+   * The ISO 3166-1 alpha-2 country the end user connected from, IP-derived.
+   * `null` on sessions created before 2026-08-04 or where IP geolocation
+   * failed. Distinct from `checks.document.country`, which is the
+   * document's issuing country — the two can legitimately differ.
+   */
+  readonly ipCountry: string | null;
   /** Your internal user ID, if you supplied one to `init()`. */
   readonly externalUserId: string | null;
   /** The pass/fail summary of the four checks a session can run. */
@@ -143,6 +150,7 @@ export class SessionResult {
     verified: boolean;
     reason: string;
     verificationMode: string | null;
+    ipCountry: string | null;
     externalUserId: string | null;
     checks: ResultChecks;
     createdAt: string;
@@ -154,6 +162,7 @@ export class SessionResult {
     this.verified = data.verified;
     this.reason = data.reason;
     this.verificationMode = data.verificationMode;
+    this.ipCountry = data.ipCountry;
     this.externalUserId = data.externalUserId;
     this.checks = data.checks;
     this.createdAt = data.createdAt;
@@ -221,6 +230,7 @@ export class SessionResult {
       verified: Boolean(data['verified']),
       reason: String(data['reason'] ?? ''),
       verificationMode: (data['verification_mode'] as string) ?? null,
+      ipCountry: (data['ip_country'] as string) ?? null,
       externalUserId: (data['external_user_id'] as string) ?? null,
       checks: parseChecks(data['checks']),
       createdAt: String(data['created_at'] ?? ''),

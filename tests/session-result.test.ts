@@ -28,6 +28,7 @@ describe('SessionResult', () => {
       expect(result.verified).toBe(true);
       expect(result.reason).toBe('');
       expect(result.verificationMode).toBe('full');
+      expect(result.ipCountry).toBe('DE');
       expect(result.externalUserId).toBe('cust-4711');
 
       expect(result.checks.liveness).toEqual({ performed: true, passed: true });
@@ -63,6 +64,7 @@ describe('SessionResult', () => {
       expect(result.verified).toBe(false);
       expect(result.reason).toBe('');
       expect(result.verificationMode).toBeNull();
+      expect(result.ipCountry).toBeNull();
       expect(result.externalUserId).toBeNull();
       expect(result.checks.liveness).toEqual({ performed: false, passed: false });
       expect(result.checks.age).toEqual({ performed: false, passed: false, gate: null });
