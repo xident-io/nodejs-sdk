@@ -44,3 +44,41 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  publish:
+    name: Publish to npm
+    # Gated on version-guard so a tag that disagrees with package.json never
+    # reaches npm. An npm version is immutable — the recovery for a wrong
+    # publish is a version bump, not a fix, so the check must precede it.
+    needs: version-guard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          registry-url: https://registry.npmjs.org
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      # NPM_TOKEN must grant write on the @xident SCOPE, not on a list of
+      # packages. A granular token limited to "only select packages" cannot
+      # create a new one, and npm reports that as `404 Not Found - PUT` rather
+      # than 403 — it will not confirm whether a package exists. A classic
+      # Automation token also works and bypasses the account's auth-and-writes
+      # 2FA, which a classic Publish token does not.
+      #
+      # --access public because @xident/* is scoped, and scoped packages
+      # default to restricted. package.json also sets publishConfig.access, so
+      # this is belt and braces: whichever is dropped, the other still holds.
+      - name: Publish
+        run: npm publish --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
