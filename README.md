@@ -162,7 +162,7 @@ result.isFailed()        // true if verification failed
 result.isPending()       // true if still in progress
 result.isTerminal()      // true if no more changes possible
 result.ageBracket()      // 12, 15, 18, 21, or 25 — only when the age check passed, else null
-result.method()          // the verification_mode, e.g. "full" or "token" (or null)
+result.method()          // "full" | "age_check" | "xident_id" | "eu_wallet" (or null)
 result.reason            // e.g. "age_below_threshold" (empty string on success)
 result.externalUserId    // your user_id, if you supplied one (or null)
 result.checks.liveness   // { performed, passed }

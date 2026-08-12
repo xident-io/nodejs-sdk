@@ -124,9 +124,16 @@ export class SessionResult {
    */
   readonly reason: string;
   /**
-   * The billing/verification kind this session resolved to (e.g. `"full"`
-   * for a document+biometric run, `"token"` for a cheap Xident-ID token
-   * reuse). `null` if the API didn't send one.
+   * Which PATH produced this verdict:
+   *
+   * - `"full"` — document path (OCR and/or document-to-selfie face match)
+   * - `"age_check"` — browser-only (liveness and/or age bracket, no document)
+   * - `"xident_id"` — returning user reused a bracket on their Xident account
+   * - `"eu_wallet"` — EU Digital Identity Wallet presentation
+   *
+   * `null` if the API didn't send one. Treat the set as open. Not the same
+   * value space as the `verification_mode` INIT parameter
+   * (`'auto' | 'document' | 'facial'`), which selects methods up front.
    */
   readonly verificationMode: string | null;
   /**
