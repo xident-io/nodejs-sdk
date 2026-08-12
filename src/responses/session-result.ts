@@ -135,7 +135,7 @@ export class SessionResult {
    * value space as the `verification_mode` INIT parameter
    * (`'auto' | 'document' | 'facial'`), which selects methods up front.
    */
-  readonly verificationMode: string | null;
+  readonly verificationType: string | null;
   /**
    * The ISO 3166-1 alpha-2 country the end user connected from, IP-derived.
    * `null` on sessions created before 2026-08-04 or where IP geolocation
@@ -156,7 +156,7 @@ export class SessionResult {
     status: SessionStatus;
     verified: boolean;
     reason: string;
-    verificationMode: string | null;
+    verificationType: string | null;
     ipCountry: string | null;
     externalUserId: string | null;
     checks: ResultChecks;
@@ -168,7 +168,7 @@ export class SessionResult {
     this.status = data.status;
     this.verified = data.verified;
     this.reason = data.reason;
-    this.verificationMode = data.verificationMode;
+    this.verificationType = data.verificationType;
     this.ipCountry = data.ipCountry;
     this.externalUserId = data.externalUserId;
     this.checks = data.checks;
@@ -217,9 +217,9 @@ export class SessionResult {
     return this.checks.age.passed ? this.checks.age.gate : null;
   }
 
-  /** How this session was verified — an alias for {@link verificationMode}. */
+  /** How this session was verified — an alias for {@link verificationType}. */
   method(): string | null {
-    return this.verificationMode;
+    return this.verificationType;
   }
 
   static fromObject(data: Record<string, unknown>): SessionResult {
@@ -236,7 +236,7 @@ export class SessionResult {
       status,
       verified: Boolean(data['verified']),
       reason: String(data['reason'] ?? ''),
-      verificationMode: (data['verification_mode'] as string) ?? null,
+      verificationType: (data['verification_type'] as string) ?? null,
       ipCountry: (data['ip_country'] as string) ?? null,
       externalUserId: (data['external_user_id'] as string) ?? null,
       checks: parseChecks(data['checks']),

@@ -27,7 +27,7 @@ describe('SessionResult', () => {
       expect(result.status).toBe(SessionStatus.Success);
       expect(result.verified).toBe(true);
       expect(result.reason).toBe('');
-      expect(result.verificationMode).toBe('full');
+      expect(result.verificationType).toBe('full');
       expect(result.ipCountry).toBe('DE');
       expect(result.externalUserId).toBe('cust-4711');
 
@@ -63,7 +63,7 @@ describe('SessionResult', () => {
       expect(result.status).toBe(SessionStatus.Pending);
       expect(result.verified).toBe(false);
       expect(result.reason).toBe('');
-      expect(result.verificationMode).toBeNull();
+      expect(result.verificationType).toBeNull();
       expect(result.ipCountry).toBeNull();
       expect(result.externalUserId).toBeNull();
       expect(result.checks.liveness).toEqual({ performed: false, passed: false });
@@ -320,11 +320,11 @@ describe('SessionResult', () => {
 
   describe('method()', () => {
     it('should return the verification mode', () => {
-      const result = SessionResult.fromObject({ verification_mode: 'full' });
+      const result = SessionResult.fromObject({ verification_type: 'full' });
       expect(result.method()).toBe('full');
     });
 
-    it('should return null when verification_mode is absent', () => {
+    it('should return null when verification_type is absent', () => {
       const result = SessionResult.fromObject({});
       expect(result.method()).toBeNull();
     });

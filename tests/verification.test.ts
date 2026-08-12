@@ -89,7 +89,7 @@ describe('Verification', () => {
       mock.queueSuccess({
         token: 'xtk_abc',
         status: 'success',
-        verification_mode: 'full',
+        verification_type: 'full',
         checks: { age: { performed: true, passed: true, gate: 18 } },
         created_at: '2026-01-01T00:00:00Z',
       });

@@ -30,13 +30,13 @@ object:
 | `result.remainingAttempts` | *(removed — was never part of the frozen contract)* |
 
 New fields: `result.verified` (server-derived mirror of `status === "success"`
-— prefer `isVerified()`), `result.verificationMode`, `result.externalUserId`,
+— prefer `isVerified()`), `result.verificationType`, `result.externalUserId`,
 `result.completedAt`.
 
 `ageBracket()` and `method()` keep their signatures but now read from
 `checks` — `ageBracket()` returns `checks.age.gate` **only when
 `checks.age.passed` is true**, `null` otherwise; `method()` returns
-`verificationMode`. `isVerified()` is unchanged: still `status === "success"`.
+`verificationType`. `isVerified()` is unchanged: still `status === "success"`.
 
 Webhook event names were already `session.success` / `session.failed` /
 `session.canceled` server-side; this release just fixes the SDK's own
