@@ -33,6 +33,7 @@ export {
   type AgeGateCheckResult,
   type DocumentCheckResult,
   type ResultChecks,
+  type Risk,
 } from './responses/session-result.js';
 export { Face2FAChallenge } from './responses/face-2fa-challenge.js';
 export {
