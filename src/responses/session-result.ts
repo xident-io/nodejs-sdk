@@ -29,12 +29,41 @@ export interface DocumentCheckResult extends CheckResult {
   country: string | null;
 }
 
-/** The four checks a verification session can run. */
+/** The six checks a verification session can run. */
 export interface ResultChecks {
   liveness: CheckResult;
   age: AgeGateCheckResult;
   document: DocumentCheckResult;
   faceMatch: CheckResult;
+  /**
+   * EU Digital Identity Wallet presentation.
+   *
+   * Sent by the API since 2026-08-06 and silently discarded by this SDK until
+   * 3.1.0: the parser only reads keys it names, and the golden fixture was a
+   * stale copy that did not contain this one either — so the fixture and the
+   * interface agreed with each other while both disagreed with the API.
+   */
+  euWallet: CheckResult;
+  /**
+   * Sanctions/PEP screening of the extracted identity. Document path only, and
+   * `performed` is false until screening is enabled for the tenant. Also sent
+   * since 2026-08-06 and also discarded until 3.1.0.
+   */
+  aml: CheckResult;
+}
+
+/**
+ * The session's risk assessment.
+ *
+ * An object rather than a bare string, mirroring the wire, so future signals
+ * get a home without a breaking change.
+ */
+export interface Risk {
+  /**
+   * Coarse risk bucket — `"low"`, `"medium"` or `"high"`. Treat the set as
+   * open and handle an unrecognised value.
+   */
+  band: string;
 }
 
 /**
@@ -89,7 +118,24 @@ function parseChecks(raw: unknown): ResultChecks {
     age: parseAgeCheck(obj['age']),
     document: parseDocumentCheck(obj['document']),
     faceMatch: parseCheck(obj['face_match']),
+    euWallet: parseCheck(obj['eu_wallet']),
+    aml: parseCheck(obj['aml']),
   };
+}
+
+/**
+ * Parses the optional `risk` object.
+ *
+ * Returns null for an absent OR empty object: `risk` is omitempty on the wire,
+ * so absent means "no risk signals", which is materially different from a band
+ * of `""`. Callers branch on `risk === null`, so collapsing the two would
+ * silently change their control flow.
+ */
+function parseRisk(raw: unknown): Risk | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const obj = raw as Record<string, unknown>;
+  if (Object.keys(obj).length === 0) return null;
+  return { band: typeof obj['band'] === 'string' ? obj['band'] : '' };
 }
 
 /**
@@ -145,8 +191,14 @@ export class SessionResult {
   readonly ipCountry: string | null;
   /** Your internal user ID, if you supplied one to `init()`. */
   readonly externalUserId: string | null;
-  /** The pass/fail summary of the four checks a session can run. */
+  /** The pass/fail summary of the six checks a session can run. */
   readonly checks: ResultChecks;
+  /**
+   * The session's risk assessment, or null when the session produced no risk
+   * signals. Sent by the API since 2026-08-06 and discarded by this SDK until
+   * 3.1.0 — see {@link ResultChecks.euWallet}.
+   */
+  readonly risk: Risk | null;
   readonly createdAt: string;
   readonly completedAt: string | null;
   readonly expiresAt: string | null;
@@ -160,6 +212,7 @@ export class SessionResult {
     ipCountry: string | null;
     externalUserId: string | null;
     checks: ResultChecks;
+    risk: Risk | null;
     createdAt: string;
     completedAt: string | null;
     expiresAt: string | null;
@@ -172,6 +225,7 @@ export class SessionResult {
     this.ipCountry = data.ipCountry;
     this.externalUserId = data.externalUserId;
     this.checks = data.checks;
+    this.risk = data.risk;
     this.createdAt = data.createdAt;
     this.completedAt = data.completedAt;
     this.expiresAt = data.expiresAt;
@@ -240,6 +294,7 @@ export class SessionResult {
       ipCountry: (data['ip_country'] as string) ?? null,
       externalUserId: (data['external_user_id'] as string) ?? null,
       checks: parseChecks(data['checks']),
+      risk: parseRisk(data['risk']),
       createdAt: String(data['created_at'] ?? ''),
       completedAt: (data['completed_at'] as string) ?? null,
       expiresAt: (data['expires_at'] as string) ?? null,

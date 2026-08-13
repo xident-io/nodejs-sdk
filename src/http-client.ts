@@ -132,6 +132,7 @@ export class HttpClient {
   ): Record<string, string> {
     const headers: Record<string, string> = {
       'X-API-Key': this.config.apiKey,
+      'X-API-Version': this.config.apiVersion,
       'User-Agent': this.config.userAgent,
       Accept: 'application/json',
     };

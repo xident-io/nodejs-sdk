@@ -8,6 +8,15 @@ export interface XidentOptions {
   maxRetries?: number;
   /** Extra headers to send with every request. */
   headers?: Record<string, string>;
+  /**
+   * Override the dated API version sent as X-API-Version.
+   *
+   * Defaults to PINNED_API_VERSION, the version this SDK release was built
+   * against — the right choice for almost everyone, because it guarantees the
+   * response types match the payload. Override it to trial a NEWER version
+   * before changing your project's dashboard pin.
+   */
+  apiVersion?: string;
 }
 
 /**
@@ -24,7 +33,26 @@ const DEFAULTS = {
   BASE_URL: 'https://api.xident.io',
   TIMEOUT: 30_000,
   MAX_RETRIES: 3,
+  /** The API version path PREFIX — not the dated response contract. */
   API_VERSION: 'verify/v1',
+  /**
+   * The dated API version this SDK release was built against, sent as
+   * X-API-Version on every request.
+   *
+   * Pinned in the SDK rather than relying on the project's dashboard setting so
+   * this release's response types always match the payload the server sends: a
+   * customer pinned to an older version still receives the shape this SDK
+   * parses. Sending nothing would let a newer SDK read an older shape and
+   * silently leave fields empty.
+   *
+   * Upgrading the MAJOR version of this SDK is therefore an explicit opt-in to a
+   * new API version. Pass `apiVersion` in the client options to override.
+   *
+   * Deliberately NOT derived from the SDK version: they move on different
+   * clocks, and an SDK patch release must never change which shape a customer
+   * receives.
+   */
+  PINNED_API_VERSION: '2026-08-13',
   SDK_VERSION: __XIDENT_SDK_VERSION__,
 } as const;
 
@@ -36,12 +64,15 @@ const DEFAULTS = {
 export class XidentConfig {
   static readonly SDK_VERSION = DEFAULTS.SDK_VERSION;
   static readonly API_VERSION = DEFAULTS.API_VERSION;
+  static readonly PINNED_API_VERSION = DEFAULTS.PINNED_API_VERSION;
 
   readonly apiKey: string;
   readonly baseUrl: string;
   readonly timeout: number;
   readonly maxRetries: number;
   readonly headers: Readonly<Record<string, string>>;
+  /** The dated API version sent as X-API-Version. */
+  readonly apiVersion: string;
 
   constructor(apiKey: string, options: XidentOptions = {}) {
     if (!apiKey) {
@@ -63,6 +94,9 @@ export class XidentConfig {
     this.timeout = Math.max(1, options.timeout ?? DEFAULTS.TIMEOUT);
     this.maxRetries = Math.max(0, options.maxRetries ?? DEFAULTS.MAX_RETRIES);
     this.headers = Object.freeze({ ...options.headers });
+    // An empty string falls back to the pinned default: the server rejects an
+    // empty X-API-Version as invalid, so honouring "" would break every request.
+    this.apiVersion = options.apiVersion || DEFAULTS.PINNED_API_VERSION;
   }
 
   /** Full API URL (base + version prefix). */
