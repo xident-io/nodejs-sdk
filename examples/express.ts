@@ -36,8 +36,6 @@ app.post('/api/verify', async (req, res) => {
     const init = await xident.verification.init({
       callback_url: `${APP_URL}/verify/callback`,
       min_age: req.body.min_age ?? 18,
-      success_url: `${APP_URL}/verified`,
-      failed_url: `${APP_URL}/failed`,
       user_id: req.body.user_id,
     });
 

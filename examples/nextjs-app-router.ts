@@ -30,8 +30,6 @@ export async function POST(req: NextRequest) {
       // A GET route the browser is redirected to (NOT the webhook endpoint).
       callback_url: `${process.env.NEXT_PUBLIC_APP_URL}/verify/callback`,
       min_age: body.minAge ?? 18,
-      success_url: `${process.env.NEXT_PUBLIC_APP_URL}/verified`,
-      failed_url: `${process.env.NEXT_PUBLIC_APP_URL}/failed`,
       user_id: body.userId,
     });
 

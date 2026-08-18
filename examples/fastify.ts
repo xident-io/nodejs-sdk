@@ -35,8 +35,6 @@ fastify.post('/api/verify', async (request, reply) => {
     const init = await xident.verification.init({
       callback_url: `${APP_URL}/verify/callback`,
       min_age: body.min_age ?? 18,
-      success_url: `${APP_URL}/verified`,
-      failed_url: `${APP_URL}/failed`,
       user_id: body.user_id,
     });
 

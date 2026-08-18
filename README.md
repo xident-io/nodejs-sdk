@@ -58,8 +58,6 @@ const xident = new Xident('sk_live_your_key_here');
 const init = await xident.verification.init({
   callback_url: 'https://your-site.com/verify/callback', // a GET route you own
   min_age: 18,
-  success_url: 'https://your-site.com/verified',
-  failed_url: 'https://your-site.com/failed',
   user_id: 'user_12345',
 });
 
@@ -103,12 +101,9 @@ Create an init token for starting a verification session.
 const init = await xident.verification.init({
   callback_url: 'https://your-site.com/verify/callback', // required, HTTPS (or http://localhost in dev)
   min_age: 18,             // 1–99 (0–99 when purpose is "id_verification")
-  success_url: '...',      // redirect on success
-  failed_url: '...',       // redirect on failure
   user_id: 'user_123',    // your internal user ID (echoed back on the callback)
   theme: 'system',        // "light" | "dark" | "system" (default "system")
   locale: 'de',           // widget language
-  metadata: '...',        // arbitrary opaque string (max 500 chars)
   purpose: 'age_verification', // or "id_verification" (allows min_age: 0)
   liveness_difficulty: 'medium', // optional: "easy" | "medium" | "hard"
 });

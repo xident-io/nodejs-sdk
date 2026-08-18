@@ -15,10 +15,7 @@ async function main() {
   const init = await xident.verification.init({
     callback_url: 'https://your-site.com/verify/callback', // a GET route you own
     min_age: 18,
-    success_url: 'https://your-site.com/verified',
-    failed_url: 'https://your-site.com/failed',
     user_id: 'user_12345',
-    metadata: 'signup-flow',
   });
 
   console.log('Init token (xit_, one-time, 10 min):', init.token);
