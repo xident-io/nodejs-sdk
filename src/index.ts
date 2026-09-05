@@ -9,6 +9,8 @@ export {
   type VerificationPurpose,
   type Theme,
   type LivenessDifficulty,
+  type ExpectedIdentity,
+  type MismatchPolicy,
 } from './resources/verification.js';
 export { Webhooks, type WebhookEvent } from './resources/webhooks.js';
 export {
