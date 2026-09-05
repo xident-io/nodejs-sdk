@@ -55,7 +55,36 @@ export interface InitParams {
   verification_mode?: 'auto' | 'document' | 'facial';
   /** Override the number of liveness actions: `"easy"`, `"medium"` or `"hard"`. */
   liveness_difficulty?: LivenessDifficulty;
+
+  /**
+   * Identity data you already hold about the user, to be checked against the
+   * document they present (data match, since 2026-09-05). Any subset of the
+   * fields. Needs a document: pair it with `purpose: 'id_verification'` or
+   * `verification_mode: 'document'`. The values never reach the browser; the
+   * result carries only verdicts, per field, in `checks.dataMatch`.
+   */
+  expected?: ExpectedIdentity;
+  /**
+   * What a mismatch does. `'report'` (default): reported in the result, the
+   * outcome is unchanged. `'review'`: any mismatch sends the session to your
+   * review queue with reason `data_mismatch`. Only meaningful with `expected`.
+   */
+  mismatch_policy?: MismatchPolicy;
 }
+
+/** What you already know about the user, for the data match. All optional. */
+export interface ExpectedIdentity {
+  first_name?: string;
+  last_name?: string;
+  /** YYYY-MM-DD. */
+  date_of_birth?: string;
+  document_number?: string;
+  /** ISO 3166-1 alpha-2, e.g. `"DE"`. */
+  nationality?: string;
+}
+
+/** See {@link InitParams.mismatch_policy}. */
+export type MismatchPolicy = 'report' | 'review';
 
 /**
  * Verification resource — create init tokens and retrieve session results.
