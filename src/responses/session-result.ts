@@ -50,6 +50,32 @@ export interface ResultChecks {
    * since 2026-08-06 and also discarded until 3.1.0.
    */
   aml: CheckResult;
+  /**
+   * Whether the identity data you supplied at init (`expected`) agrees with
+   * the presented document, field by field. Sent since 2026-09-05 and
+   * OPTIONAL on the wire: `null` means the check was not performed (no
+   * `expected` supplied, no document read, or the reference never reached the
+   * session). Gate on `dataMatch?.passed === true`, which fails closed. The
+   * values themselves are never returned.
+   */
+  dataMatch: DataMatchCheckResult | null;
+}
+
+/** One field's verdict in a {@link DataMatchCheckResult}. */
+export type DataMatchOutcome = 'match' | 'mismatch' | 'not_on_document';
+
+/** One outcome per field you asked about; fields you did not supply are `null`. */
+export interface DataMatchFields {
+  firstName: DataMatchOutcome | null;
+  lastName: DataMatchOutcome | null;
+  dateOfBirth: DataMatchOutcome | null;
+  documentNumber: DataMatchOutcome | null;
+  nationality: DataMatchOutcome | null;
+}
+
+/** The data-match verdict. `passed` is true only when every requested field matched. */
+export interface DataMatchCheckResult extends CheckResult {
+  fields: DataMatchFields;
 }
 
 /**
@@ -120,6 +146,30 @@ function parseChecks(raw: unknown): ResultChecks {
     faceMatch: parseCheck(obj['face_match']),
     euWallet: parseCheck(obj['eu_wallet']),
     aml: parseCheck(obj['aml']),
+    dataMatch: parseDataMatchCheck(obj['data_match']),
+  };
+}
+
+/**
+ * Parses the optional `data_match` check. Absent (or not an object) is `null`:
+ * the check was not performed, which is a weaker claim than a failed one.
+ */
+function parseDataMatchCheck(raw: unknown): DataMatchCheckResult | null {
+  if (raw === null || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const fields = asObject(obj['fields']);
+  const outcome = (v: unknown): DataMatchOutcome | null =>
+    v === 'match' || v === 'mismatch' || v === 'not_on_document' ? v : null;
+  return {
+    performed: Boolean(obj['performed']),
+    passed: Boolean(obj['passed']),
+    fields: {
+      firstName: outcome(fields['first_name']),
+      lastName: outcome(fields['last_name']),
+      dateOfBirth: outcome(fields['date_of_birth']),
+      documentNumber: outcome(fields['document_number']),
+      nationality: outcome(fields['nationality']),
+    },
   };
 }
 
