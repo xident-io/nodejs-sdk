@@ -17,16 +17,16 @@ describe('verification.init with expected', () => {
     await client.verification.init({
       callback_url: 'https://example.com/cb',
       purpose: 'id_verification',
-      expected: { first_name: 'Ramin', last_name: 'Farmani', date_of_birth: '1985-01-01', nationality: 'IR' },
+      expected: { first_name: 'Jane', last_name: 'Smith', date_of_birth: '1990-05-14', nationality: 'GB' },
       mismatch_policy: 'review',
     });
 
     const body = JSON.parse(String(mock.lastRequest?.body)) as Record<string, unknown>;
     expect(body.expected).toEqual({
-      first_name: 'Ramin',
-      last_name: 'Farmani',
-      date_of_birth: '1985-01-01',
-      nationality: 'IR',
+      first_name: 'Jane',
+      last_name: 'Smith',
+      date_of_birth: '1990-05-14',
+      nationality: 'GB',
     });
     expect(body.mismatch_policy).toBe('review');
   });

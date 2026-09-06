@@ -106,6 +106,8 @@ const init = await xident.verification.init({
   locale: 'de',           // widget language
   purpose: 'age_verification', // or "id_verification" (allows min_age: 0)
   liveness_difficulty: 'medium', // optional: "easy" | "medium" | "hard"
+  expected: { first_name: 'Jane', last_name: 'Smith', date_of_birth: '1990-05-14' }, // data match, see below
+  mismatch_policy: 'report',   // or 'review'
 });
 
 // init.token     — short-lived xit_ init token (one-time, 10 min); only used to build verifyUrl
@@ -164,11 +166,43 @@ result.checks.liveness   // { performed, passed }
 result.checks.age        // { performed, passed, gate }  — gate is the age threshold tested against
 result.checks.document   // { performed, passed, documentType, country }
 result.checks.faceMatch  // { performed, passed }
+result.checks.dataMatch  // { performed, passed, fields } or null unless you sent `expected`
 result.createdAt         // RFC 3339
 result.completedAt       // RFC 3339, or null while not yet terminal
 result.expiresAt         // RFC 3339, or null
 result.status            // "pending" | "in_progress" | "success" | "failed" | "canceled" | "claimed"
 ```
+
+### Data match
+
+Send what you already know about the user and let the document confirm it.
+The values travel server to server and never reach the browser; the result
+carries only verdicts, one per field you asked about.
+
+```typescript
+const init = await xident.verification.init({
+  callback_url: 'https://your-site.com/verify/callback',
+  purpose: 'id_verification', // a data match needs a document
+  expected: {
+    first_name: 'Jane',
+    last_name: 'Smith',
+    date_of_birth: '1990-05-14', // YYYY-MM-DD
+    nationality: 'GB',           // ISO 3166-1 alpha-2
+  },
+  mismatch_policy: 'review', // 'report' (default): reported, outcome unchanged
+                             // 'review': any mismatch goes to your review queue (reason data_mismatch)
+});
+
+// Later, on the result:
+const dm = result.checks.dataMatch;
+if (dm?.passed) {
+  // every field you sent matched the document
+}
+// dm.fields.dateOfBirth is 'match' | 'mismatch' | 'not_on_document' | null
+```
+
+`checks.dataMatch` is `null` when the check was not performed (no `expected`,
+no document read). Gate on `dm?.passed === true`; that fails closed.
 
 ## Webhooks (optional)
 
