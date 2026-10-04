@@ -14,8 +14,8 @@ async function main() {
   console.log('Creating verification session...');
   const init = await xident.verification.init({
     callback_url: 'https://your-site.com/verify/callback', // a GET route you own
-    min_age: 18,
-    user_id: 'user_12345',
+    min_age: 18,           // 12 to 25, rounded up to the band (19 is enforced as 21)
+    user_id: 'user_12345', // required: your own identifier for this person
   });
 
   console.log('Init token (xit_, one-time, 10 min):', init.token);

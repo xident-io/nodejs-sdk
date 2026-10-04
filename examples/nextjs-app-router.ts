@@ -29,7 +29,10 @@ export async function POST(req: NextRequest) {
     const init = await xident.verification.init({
       // A GET route the browser is redirected to (NOT the webhook endpoint).
       callback_url: `${process.env.NEXT_PUBLIC_APP_URL}/verify/callback`,
+      // 12 to 25; Xident rounds it up to 12, 15, 18, 21 or 25 (19 is enforced as 21).
       min_age: body.minAge ?? 18,
+      // Required: your own identifier for this person. In a real app, take it
+      // from your login session, not from the request body.
       user_id: body.userId,
     });
 

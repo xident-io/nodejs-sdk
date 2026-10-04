@@ -1,3 +1,4 @@
+import { ValidationError } from '../errors/index.js';
 import { HttpClient } from '../http-client.js';
 import { InitResult } from '../responses/init-result.js';
 import { SessionResult } from '../responses/session-result.js';
@@ -19,29 +20,42 @@ export interface InitParams {
    * Must be HTTPS (or `http://localhost` for local development). This is a
    * browser GET redirect, NOT a webhook: the widget appends `status`
    * (`success` | `failed` | `canceled`), `token` (the `xtk_` result token)
-   * and `user_id` (if you supplied one) as query parameters. Read `token`
+   * and `user_id` as query parameters. Read `token`
    * from the query string and pass it to {@link Verification.getResult} —
    * never reuse the `xit_` init token for the result lookup.
    */
   callback_url: string;
   /**
-   * Minimum age to verify. Range 1–99. When `purpose` is `"id_verification"`
-   * a value of 0 is also allowed (no age threshold — identity only).
+   * Required. Your own identifier for the person being verified. It comes
+   * back on the callback and in the result (`externalUserId`). It is sent
+   * exactly as given. A missing, empty or spaces-only value is refused with
+   * `MISSING_USER_ID` before any request is sent.
+   */
+  user_id: string;
+  /**
+   * Required for `age_verification`: a whole number from 12 to 25. Xident
+   * rounds it up to the next of 12, 15, 18, 21 or 25 and enforces that band,
+   * so 19 is enforced as 21. The SDK sends the value as given; the API does
+   * the rounding.
+   *
+   * An `id_verification` takes no `min_age`: leave it out, or send 0.
+   * Anything else is refused with `INVALID_MIN_AGE` before any request is sent.
    */
   min_age?: number;
   /** URL to redirect the user to on success. */
   success_url?: string;
   /** URL to redirect the user to on failure. */
   failed_url?: string;
-  /** Your internal user ID for correlation (echoed back on the callback). */
-  user_id?: string;
   /** Widget theme: `"light"`, `"dark"` or `"system"` (default). */
   theme?: Theme;
   /** Widget locale (e.g. "en", "de", "fr"). */
   locale?: string;
   /** Arbitrary opaque metadata string (max 500 chars). */
   metadata?: string;
-  /** What to prove: `"age_verification"` (default) or `"id_verification"`. */
+  /**
+   * What to prove: `"age_verification"` (default) or `"id_verification"`.
+   * An ID verification always requires liveness, a document and a face match.
+   */
   purpose?: VerificationPurpose;
 
   /**
@@ -51,9 +65,16 @@ export interface InitParams {
    *
    * Composes with `min_age` rather than replacing it — `'document'` with
    * `min_age: 21` still enforces 21, it just insists the proof be a document.
+   *
+   * `'facial'` cannot be combined with `purpose: 'id_verification'`, which
+   * always needs a document. That pair is refused with
+   * `INVALID_VERIFICATION_MODE` before any request is sent.
    */
   verification_mode?: 'auto' | 'document' | 'facial';
-  /** Override the number of liveness actions: `"easy"`, `"medium"` or `"hard"`. */
+  /**
+   * Override the number of liveness actions: `"easy"`, `"medium"` or
+   * `"hard"`. The API refuses any other value with `INVALID_LIVENESS_DIFFICULTY`.
+   */
   liveness_difficulty?: LivenessDifficulty;
 
   /**
@@ -86,6 +107,63 @@ export interface ExpectedIdentity {
 /** See {@link InitParams.mismatch_policy}. */
 export type MismatchPolicy = 'report' | 'review';
 
+/** The lowest and highest `min_age` an age verification accepts. */
+const MIN_AGE_FLOOR = 12;
+const MIN_AGE_CEILING = 25;
+
+// The messages are the API's own (`POST /verify/v1/init`), so a caller sees
+// the same code and the same text whether the SDK or the API refused the
+// request.
+const MISSING_USER_ID_MESSAGE =
+  'user_id is required: pass your own identifier for the person being verified';
+const INVALID_MIN_AGE_MESSAGE =
+  'min_age must be between 12 and 25; it is rounded up to the next of 12, 15, 18, 21 or 25 ' +
+  '(19 is enforced as 21). An id_verification takes no min_age.';
+const FACIAL_ID_MESSAGE =
+  'verification_mode facial cannot be combined with purpose id_verification, which always requires a document';
+
+function invalid(message: string, code: string): ValidationError {
+  // No request was sent, so there is no request id. The status is 400, the
+  // status the API answers the same request with.
+  return new ValidationError(message, code, null, 400);
+}
+
+/**
+ * Checks the init parameters the API would refuse with 400, so the caller
+ * gets the error without a network round trip. The API applies the same
+ * rules; this only reports them earlier.
+ */
+function validateInitParams(params: InitParams): void {
+  // Plain JavaScript callers (or a request body passed straight through) are
+  // not held to the TypeScript type, so every value is checked at run time.
+  const userId: unknown = params.user_id;
+  if (typeof userId !== 'string' || userId.trim() === '') {
+    throw invalid(MISSING_USER_ID_MESSAGE, 'MISSING_USER_ID');
+  }
+
+  const minAge: unknown = params.min_age;
+  if (params.purpose === 'id_verification') {
+    if (minAge !== undefined && minAge !== null && minAge !== 0) {
+      throw invalid(INVALID_MIN_AGE_MESSAGE, 'INVALID_MIN_AGE');
+    }
+    if (params.verification_mode === 'facial') {
+      throw invalid(FACIAL_ID_MESSAGE, 'INVALID_VERIFICATION_MODE');
+    }
+    return;
+  }
+
+  // Any other purpose is read as an age verification, the strict reading the
+  // API applies too. An unknown purpose is left for the API to refuse.
+  if (
+    typeof minAge !== 'number' ||
+    !Number.isInteger(minAge) ||
+    minAge < MIN_AGE_FLOOR ||
+    minAge > MIN_AGE_CEILING
+  ) {
+    throw invalid(INVALID_MIN_AGE_MESSAGE, 'INVALID_MIN_AGE');
+  }
+}
+
 /**
  * Verification resource — create init tokens and retrieve session results.
  */
@@ -96,9 +174,20 @@ export class Verification {
    * Create an init token for starting a verification session.
    *
    * Returns a token and the full URL to redirect the user to.
-   * The token is valid for 10 minutes.
+   * The token is valid for 10 minutes. Every setting of the session comes
+   * from this call; nothing the browser sends can change it.
+   *
+   * Needs your secret key: the API answers a public key (`pk_`) with 403
+   * `SECRET_KEY_REQUIRED`, and this SDK refuses one in its constructor.
+   *
+   * @throws {ValidationError} before any request is sent, with code
+   *   `MISSING_USER_ID` (no `user_id`), `INVALID_MIN_AGE` (an age
+   *   verification without a whole `min_age` from 12 to 25, or an ID
+   *   verification with a `min_age` other than 0) or
+   *   `INVALID_VERIFICATION_MODE` (`id_verification` with `facial`).
    */
   async init(params: InitParams): Promise<InitResult> {
+    validateInitParams(params);
     const response = await this.http.post('/init', params as unknown as Record<string, unknown>);
     return InitResult.fromObject(response.data ?? {});
   }

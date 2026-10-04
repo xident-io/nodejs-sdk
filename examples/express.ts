@@ -35,7 +35,10 @@ app.post('/api/verify', async (req, res) => {
   try {
     const init = await xident.verification.init({
       callback_url: `${APP_URL}/verify/callback`,
+      // 12 to 25; Xident rounds it up to 12, 15, 18, 21 or 25 (19 is enforced as 21).
       min_age: req.body.min_age ?? 18,
+      // Required: your own identifier for this person. In a real app, take it
+      // from your login session, not from the request body.
       user_id: req.body.user_id,
     });
 

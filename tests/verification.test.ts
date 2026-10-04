@@ -20,6 +20,8 @@ describe('Verification', () => {
       const client = createClient(mock);
       const result = await client.verification.init({
         callback_url: 'https://example.com/callback',
+        user_id: 'user_1',
+        min_age: 18,
       });
 
       expect(result).toBeInstanceOf(InitResult);
@@ -59,7 +61,11 @@ describe('Verification', () => {
       mock.queueSuccess({ token: 'xit_test', verify_url: 'url' });
 
       const client = createClient(mock);
-      await client.verification.init({ callback_url: 'https://example.com/cb' });
+      await client.verification.init({
+        callback_url: 'https://example.com/cb',
+        user_id: 'user_1',
+        min_age: 18,
+      });
 
       expect(mock.lastRequest?.url).toContain('/verify/v1/init');
       expect(mock.lastRequest?.method).toBe('POST');
@@ -75,6 +81,8 @@ describe('Verification', () => {
       const client = createClient(mock);
       const result = await client.verification.init({
         callback_url: 'https://example.com/cb',
+        user_id: 'user_1',
+        min_age: 18,
       });
 
       expect(result).toBeInstanceOf(InitResult);
