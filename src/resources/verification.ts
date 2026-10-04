@@ -114,6 +114,9 @@ const MIN_AGE_CEILING = 25;
 // The messages are the API's own (`POST /verify/v1/init`), so a caller sees
 // the same code and the same text whether the SDK or the API refused the
 // request.
+const MISSING_CALLBACK_URL_MESSAGE = 'callback_url is required';
+const INVALID_REQUEST_MESSAGE = 'invalid request body';
+const INVALID_PURPOSE_MESSAGE = "purpose must be 'age_verification' or 'id_verification'";
 const MISSING_USER_ID_MESSAGE =
   'user_id is required: pass your own identifier for the person being verified';
 const INVALID_MIN_AGE_MESSAGE =
@@ -128,21 +131,42 @@ function invalid(message: string, code: string): ValidationError {
   return new ValidationError(message, code, null, 400);
 }
 
+/** A value the API's JSON decoder cannot read into a string field. */
+function isWrongType(value: unknown): boolean {
+  return value !== undefined && value !== null && typeof value !== 'string';
+}
+
 /**
  * Checks the init parameters the API would refuse with 400, so the caller
  * gets the error without a network round trip. The API applies the same
- * rules; this only reports them earlier.
+ * rules, in the same order (callback_url, user_id, purpose, min_age,
+ * verification_mode); this only reports them earlier.
  */
 function validateInitParams(params: InitParams): void {
   // Plain JavaScript callers (or a request body passed straight through) are
   // not held to the TypeScript type, so every value is checked at run time.
+  // A value of the wrong JSON type never reaches the API's own rules: its
+  // decoder refuses the whole body with INVALID_REQUEST.
+  const callbackUrl: unknown = params.callback_url;
   const userId: unknown = params.user_id;
+  const purpose: unknown = params.purpose;
+  if (isWrongType(callbackUrl) || isWrongType(userId) || isWrongType(purpose)) {
+    throw invalid(INVALID_REQUEST_MESSAGE, 'INVALID_REQUEST');
+  }
+  if (typeof callbackUrl !== 'string' || callbackUrl === '') {
+    throw invalid(MISSING_CALLBACK_URL_MESSAGE, 'MISSING_CALLBACK_URL');
+  }
   if (typeof userId !== 'string' || userId.trim() === '') {
     throw invalid(MISSING_USER_ID_MESSAGE, 'MISSING_USER_ID');
   }
+  // An empty purpose means the default, age_verification, as at the API.
+  if (purpose !== undefined && purpose !== null && purpose !== '' &&
+      purpose !== 'age_verification' && purpose !== 'id_verification') {
+    throw invalid(INVALID_PURPOSE_MESSAGE, 'INVALID_PURPOSE');
+  }
 
   const minAge: unknown = params.min_age;
-  if (params.purpose === 'id_verification') {
+  if (purpose === 'id_verification') {
     if (minAge !== undefined && minAge !== null && minAge !== 0) {
       throw invalid(INVALID_MIN_AGE_MESSAGE, 'INVALID_MIN_AGE');
     }
@@ -152,8 +176,7 @@ function validateInitParams(params: InitParams): void {
     return;
   }
 
-  // Any other purpose is read as an age verification, the strict reading the
-  // API applies too. An unknown purpose is left for the API to refuse.
+  // Every other purpose left here is an age verification.
   if (
     typeof minAge !== 'number' ||
     !Number.isInteger(minAge) ||
@@ -180,8 +203,11 @@ export class Verification {
    * Needs your secret key: the API answers a public key (`pk_`) with 403
    * `SECRET_KEY_REQUIRED`, and this SDK refuses one in its constructor.
    *
-   * @throws {ValidationError} before any request is sent, with code
-   *   `MISSING_USER_ID` (no `user_id`), `INVALID_MIN_AGE` (an age
+   * @throws {ValidationError} before any request is sent, status 400, with
+   *   the API's code: `INVALID_REQUEST` (`callback_url`, `user_id` or
+   *   `purpose` not a string), `MISSING_CALLBACK_URL`, `MISSING_USER_ID` (no
+   *   `user_id`), `INVALID_PURPOSE` (not `age_verification` or
+   *   `id_verification`), `INVALID_MIN_AGE` (an age
    *   verification without a whole `min_age` from 12 to 25, or an ID
    *   verification with a `min_age` other than 0) or
    *   `INVALID_VERIFICATION_MODE` (`id_verification` with `facial`).

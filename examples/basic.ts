@@ -16,6 +16,13 @@ const REQUIRED_MIN_AGE = 18;
 // The signed-in user, from YOUR login session (hard-coded so this script runs).
 const SIGNED_IN_USER_ID = 'user_12345';
 
+// This script runs with a TEST key. A test key settles every session at once,
+// with no real check, and the result says `test: true`; provesAge refuses it
+// unless you opt in. Opt in only for local development with a test key, and
+// only on purpose: XIDENT_ALLOW_TEST_RESULTS=1 npx tsx examples/basic.ts
+// Production code never passes allowTest.
+const ALLOW_TEST_RESULTS = process.env['XIDENT_ALLOW_TEST_RESULTS'] === '1';
+
 async function main() {
   // 1. Create an init token, then redirect the browser to init.verifyUrl.
   console.log('Creating verification session...');
@@ -51,7 +58,10 @@ async function main() {
   //    proves the age you require. Never use the user_id or status from the
   //    callback URL: anyone can edit a URL, and a token copied from somebody
   //    else's callback is a real success, for somebody else.
-  if (result.externalUserId === SIGNED_IN_USER_ID && result.provesAge(REQUIRED_MIN_AGE)) {
+  if (
+    result.externalUserId === SIGNED_IN_USER_ID &&
+    result.provesAge(REQUIRED_MIN_AGE, { allowTest: ALLOW_TEST_RESULTS })
+  ) {
     console.log('User is age-verified! Age bracket:', result.ageBracket());
   } else if (result.isVerified()) {
     console.log('Verified, but not for this user or not for this age (for example an ID-only result).');

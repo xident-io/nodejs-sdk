@@ -252,6 +252,14 @@ export class SessionResult {
   readonly createdAt: string;
   readonly completedAt: string | null;
   readonly expiresAt: string | null;
+  /**
+   * True when the verdict came from a test-mode session (a test key): it
+   * settled at once, with no real liveness, age or document check, and
+   * proves nothing about a person. The API sends `test: true` only then and
+   * omits it on live sessions. {@link provesAge} refuses such a result
+   * unless you opt in.
+   */
+  readonly test: boolean;
 
   private constructor(data: {
     token: string;
@@ -266,6 +274,7 @@ export class SessionResult {
     createdAt: string;
     completedAt: string | null;
     expiresAt: string | null;
+    test: boolean;
   }) {
     this.token = data.token;
     this.status = data.status;
@@ -279,6 +288,7 @@ export class SessionResult {
     this.createdAt = data.createdAt;
     this.completedAt = data.completedAt;
     this.expiresAt = data.expiresAt;
+    this.test = data.test;
   }
 
   /**
@@ -321,11 +331,12 @@ export class SessionResult {
    * gate: a returning user who reused their Xident ID (`verification_type`
    * `xident_id`) proves the gate without a new age check in this session, so
    * `checks.age.passed` is false there. `null` for an ID verification (no
-   * gate).
+   * gate), and `null` for a test-key result ({@link test}), which proves
+   * nothing.
    */
   ageBracket(): number | null {
     const { passed, gate } = this.checks.age;
-    if (gate === null || gate <= 0) return null;
+    if (gate === null || gate <= 0 || this.test) return null;
     return passed || this.provesAge(gate) ? gate : null;
   }
 
@@ -349,12 +360,17 @@ export class SessionResult {
    * session when you ask for 21: a result token from an older or weaker
    * session does not prove your current threshold.
    *
+   * False for a test-key result ({@link test}): it settled without any real
+   * check. Pass `{ allowTest: true }` only in code that runs with a test key
+   * during development, never in production code.
+   *
    * This does not check WHO was verified: also compare
    * {@link externalUserId} with the user your server started the
    * verification for.
    */
-  provesAge(minAge: number): boolean {
+  provesAge(minAge: number, options: { allowTest?: boolean } = {}): boolean {
     if (!this.verified || !this.isVerified()) return false;
+    if (this.test && options.allowTest !== true) return false;
     const { gate } = this.checks.age;
     return gate !== null && gate > 0 && gate >= minAge;
   }
@@ -386,6 +402,7 @@ export class SessionResult {
       createdAt: String(data['created_at'] ?? ''),
       completedAt: (data['completed_at'] as string) ?? null,
       expiresAt: (data['expires_at'] as string) ?? null,
+      test: data['test'] === true,
     });
   }
 }

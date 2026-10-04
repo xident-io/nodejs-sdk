@@ -70,8 +70,9 @@ checks the same rules before it sends anything:
   the browser sends. A page that posts `min_age` to your backend lets the
   visitor pick 12.
 
-A refused call throws `ValidationError` with the API's code: `MISSING_USER_ID`,
-`INVALID_MIN_AGE` or `INVALID_VERIFICATION_MODE`. When the SDK refuses it, no
+A refused call throws `ValidationError` with the API's code and status 400:
+`INVALID_REQUEST`, `MISSING_CALLBACK_URL`, `MISSING_USER_ID`, `INVALID_PURPOSE`,
+`INVALID_MIN_AGE` or `INVALID_VERIFICATION_MODE`, checked in the API's order. When the SDK refuses it, no
 request is sent and `requestId` is `null`. See [Error Handling](#error-handling)
 for every new code.
 
@@ -189,7 +190,10 @@ of truth. Grant access only when all of these hold:
   failed session, for an ID verification (no age gate), and for a weaker
   result (an 18+ result when you now require 21). It does not need
   `checks.age.passed`: a returning user who reused their Xident ID passes
-  with the gate but without a new age check in that session.
+  with the gate but without a new age check in that session. It is false for
+  a test-key result (`result.test`), which settles with no real check. Only
+  code that runs with a test key during development may pass
+  `result.provesAge(age, { allowTest: true })`; production code never does.
 
 ```typescript
 // Express: GET route registered at your callback_url
@@ -223,7 +227,8 @@ result.isVerified()      // true if verification succeeded
 result.isFailed()        // true if verification failed
 result.isPending()       // true if still in progress
 result.isTerminal()      // true if no more changes possible
-result.provesAge(18)     // verified AND checks.age.gate >= 18 (false for an id_verification, which has no gate)
+result.provesAge(18)     // verified AND not a test-key result AND checks.age.gate >= 18 (false for an id_verification, which has no gate)
+result.test              // true for a test-key result: it settled with no real check and proves nothing
 result.ageBracket()      // 12, 15, 18, 21, or 25 when that age was proven, else null (always null for an id_verification)
 result.method()          // "full" | "age_check" | "xident_id" | "eu_wallet" (or null)
 result.reason            // e.g. "age_below_threshold" (empty string on success)
@@ -432,7 +437,10 @@ Error codes of `verification.init()`:
 
 | Code | Error Class | When |
 |---|---|---|
+| `INVALID_REQUEST` | `ValidationError` (400) | `callback_url`, `user_id` or `purpose` is not a string (the API's JSON decoder refuses the body). The SDK refuses it before sending. |
+| `MISSING_CALLBACK_URL` | `ValidationError` (400) | No `callback_url`. The SDK refuses it before sending. |
 | `MISSING_USER_ID` | `ValidationError` (400) | No `user_id`, or only spaces. The SDK refuses it before sending. |
+| `INVALID_PURPOSE` | `ValidationError` (400) | A `purpose` other than `age_verification` or `id_verification`. The SDK refuses it before sending, before it looks at `min_age`. |
 | `INVALID_MIN_AGE` | `ValidationError` (400) | An age verification without a whole `min_age` from 12 to 25, or an ID verification with a `min_age` other than 0. The SDK refuses it before sending. |
 | `INVALID_VERIFICATION_MODE` | `ValidationError` (400) | `purpose: 'id_verification'` with `verification_mode: 'facial'`. The SDK refuses it before sending. |
 | `INVALID_LIVENESS_DIFFICULTY` | `ValidationError` (400) | A `liveness_difficulty` other than `easy`, `medium` or `hard`. |

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { createHmac } from 'node:crypto';
 import { AuthenticationError, Xident, ValidationError, type InitParams } from '../src/index';
 import { SessionResult } from '../src/responses/session-result';
 import { MockTransport } from './helpers/mock-transport';
@@ -76,11 +77,13 @@ describe('verification.init: user_id is required', () => {
     await expectRefused({ callback_url: CALLBACK, min_age: 18, user_id: '   ' }, 'MISSING_USER_ID');
   });
 
-  it('refuses a user_id that is not a string', async () => {
-    await expectRefused(
-      untyped({ callback_url: CALLBACK, min_age: 18, user_id: 42 }),
-      'MISSING_USER_ID',
-    );
+  it('refuses a user_id that is not a string with INVALID_REQUEST, as the API decoder does', async () => {
+    for (const userId of [42, true, { id: 1 }]) {
+      await expectRefused(
+        untyped({ callback_url: CALLBACK, min_age: 18, user_id: userId }),
+        'INVALID_REQUEST',
+      );
+    }
   });
 
   it('uses the API message', async () => {
@@ -285,6 +288,48 @@ describe('verification.init: the API refusals still reach the caller', () => {
   });
 });
 
+describe('verification.init: callback_url and purpose, in the API order', () => {
+  it('refuses a missing callback_url first, with MISSING_CALLBACK_URL', async () => {
+    await expectRefused(untyped({ min_age: 18, user_id: 'u-1' }), 'MISSING_CALLBACK_URL');
+    await expectRefused(untyped({ callback_url: '', min_age: 18, user_id: 'u-1' }), 'MISSING_CALLBACK_URL');
+    // Nothing else is set either: the API checks callback_url before user_id.
+    await expectRefused(untyped({}), 'MISSING_CALLBACK_URL');
+  });
+
+  it('refuses an unknown purpose with INVALID_PURPOSE and the API message', async () => {
+    const { client } = setup();
+    await expect(
+      client.verification.init(untyped({ callback_url: CALLBACK, user_id: 'u-1', min_age: 18, purpose: 'kyc' })),
+    ).rejects.toThrow("purpose must be 'age_verification' or 'id_verification'");
+    await expectRefused(
+      untyped({ callback_url: CALLBACK, user_id: 'u-1', min_age: 18, purpose: 'AGE_VERIFICATION' }),
+      'INVALID_PURPOSE',
+    );
+  });
+
+  it('checks purpose before min_age, as the API does', async () => {
+    await expectRefused(
+      untyped({ callback_url: CALLBACK, user_id: 'u-1', min_age: 99, purpose: 'kyc' }),
+      'INVALID_PURPOSE',
+    );
+  });
+
+  it('checks user_id before purpose', async () => {
+    await expectRefused(untyped({ callback_url: CALLBACK, min_age: 18, purpose: 'kyc' }), 'MISSING_USER_ID');
+  });
+
+  it('reads an empty purpose as the default age verification, and sends it as given', async () => {
+    const body = await sentBody(untyped({ callback_url: CALLBACK, user_id: 'u-1', min_age: 18, purpose: '' }));
+    expect(body).toEqual({ callback_url: CALLBACK, user_id: 'u-1', min_age: 18, purpose: '' });
+    await expectRefused(untyped({ callback_url: CALLBACK, user_id: 'u-1', purpose: '' }), 'INVALID_MIN_AGE');
+  });
+
+  it('refuses a callback_url or purpose that is not a string with INVALID_REQUEST', async () => {
+    await expectRefused(untyped({ callback_url: 7, user_id: 'u-1', min_age: 18 }), 'INVALID_REQUEST');
+    await expectRefused(untyped({ callback_url: CALLBACK, user_id: 'u-1', min_age: 18, purpose: 1 }), 'INVALID_REQUEST');
+  });
+});
+
 /**
  * Real payloads: `tenant_result_v1.golden.json` is the API's own golden
  * (api `internal/domain/services/testdata/tenant_result_v1.golden.json`,
@@ -370,6 +415,57 @@ describe('SessionResult.provesAge', () => {
  * the session's min_age and performed/passed only from an age result or a
  * document date of birth).
  */
+/**
+ * A test key settles every session at once, with no real check, and the API
+ * marks the result `test: true` ("treat it as granting nothing"). It still
+ * carries the gate, so without its own rule provesAge would count it as
+ * proof of age (security scan finding on 4599b44).
+ */
+describe('SessionResult.provesAge and test-key results', () => {
+  // A real test-key settle, built from the API code (api c2d6890,
+  // requirements.go settleTestSession): reason test_mode, verification_type
+  // age_check, every check performed and passed false, gate 21, test: true.
+  const testMode = SessionResult.fromObject(fixture('tenant_result_v1_test_mode.json'));
+
+  it('reads test from the result, false when the API omits it', () => {
+    expect(testMode.test).toBe(true);
+    expect(testMode.isVerified()).toBe(true);
+    expect(testMode.checks.age).toEqual({ performed: false, passed: false, gate: 21 });
+    expect(SessionResult.fromObject(fixture('tenant_result_v1.golden.json')).test).toBe(false);
+    expect(SessionResult.fromObject({ ...fixture('tenant_result_v1.golden.json'), test: 'true' }).test).toBe(false);
+  });
+
+  it('refuses a verified test-mode result with gate 21 by default', () => {
+    expect(testMode.provesAge(18)).toBe(false);
+    expect(testMode.provesAge(18, {})).toBe(false);
+    expect(testMode.provesAge(18, { allowTest: false })).toBe(false);
+    expect(testMode.ageBracket()).toBeNull();
+  });
+
+  it('accepts it only with the explicit opt-in, and still checks the gate', () => {
+    expect(testMode.provesAge(18, { allowTest: true })).toBe(true);
+    expect(testMode.provesAge(21, { allowTest: true })).toBe(true);
+    expect(testMode.provesAge(25, { allowTest: true })).toBe(false);
+  });
+
+  it('never gives an age bracket for a test-key result, even with a passed age check', () => {
+    const passed = SessionResult.fromObject({ ...fixture('tenant_result_v1.golden.json'), test: true });
+    expect(passed.ageBracket()).toBeNull();
+    expect(passed.provesAge(18)).toBe(false);
+  });
+
+  it('accepts a live reuse result with gate 21 without any opt-in', () => {
+    const reuse = SessionResult.fromObject(fixture('tenant_result_v1_xident_id_reuse.json'));
+    expect(reuse.test).toBe(false);
+    expect(reuse.provesAge(21)).toBe(true);
+  });
+
+  it('keeps refusing an ID-only result even with the opt-in', () => {
+    const id = SessionResult.fromObject({ ...fixture('tenant_result_v1_id_no_gate.json'), test: true });
+    expect(id.provesAge(12, { allowTest: true })).toBe(false);
+  });
+});
+
 describe('SessionResult of a Xident ID reuse (gate, but no age check in this session)', () => {
   const reuse = SessionResult.fromObject(fixture('tenant_result_v1_xident_id_reuse.json'));
 
@@ -385,4 +481,46 @@ describe('SessionResult of a Xident ID reuse (gate, but no age check in this ses
     expect(reuse.provesAge(25)).toBe(false);
     expect(reuse.ageBracket()).toBe(21);
   });
+});
+
+/**
+ * The five result shapes the API returns, side by side (api c2d6890,
+ * TenantResultView): the document golden, an ID verification (no gate), a
+ * Xident ID reuse and an EU wallet presentation (gate, no age check in this
+ * session), and a test-key settle (test: true). Each is checked as a result
+ * and as the `data` of a signed webhook, which carries the same object.
+ */
+describe('provesAge on every result shape the API returns', () => {
+  const shapes: Array<[string, Record<number, boolean>, Record<number, boolean>]> = [
+    // [fixture, provesAge by default, provesAge with allowTest]
+    ['tenant_result_v1.golden.json', { 18: true, 21: true, 25: false }, { 18: true, 21: true, 25: false }],
+    ['tenant_result_v1_id_no_gate.json', { 12: false, 18: false, 25: false }, { 12: false, 18: false, 25: false }],
+    ['tenant_result_v1_xident_id_reuse.json', { 18: true, 21: true, 25: false }, { 18: true, 21: true, 25: false }],
+    ['tenant_result_v1_eu_wallet.json', { 18: true, 21: true, 25: false }, { 18: true, 21: true, 25: false }],
+    ['tenant_result_v1_test_mode.json', { 18: false, 21: false, 25: false }, { 18: true, 21: true, 25: false }],
+  ];
+
+  const secret = 'whsec_shapes';
+  const webhooks = new Xident('sk_test_shapes').webhooks;
+  function signed(payload: string): string {
+    const ts = Math.floor(Date.now() / 1000);
+    return `t=${ts},v1=${createHmac('sha256', secret).update(`${ts}.${payload}`).digest('hex')}`;
+  }
+
+  for (const [name, byDefault, withOptIn] of shapes) {
+    it(name, () => {
+      const data = fixture(name);
+      const payload = JSON.stringify({ id: 'evt_1', type: 'session.success', api_version: '2026-08-13', created: 1785751350, data });
+      const event = webhooks.constructEvent(payload, signed(payload), secret);
+      for (const result of [SessionResult.fromObject(data), SessionResult.fromObject(event.data as Record<string, unknown>)]) {
+        expect(result.externalUserId).toBe('cust-4711');
+        for (const [age, want] of Object.entries(byDefault)) {
+          expect(result.provesAge(Number(age)), `${name} ${age}`).toBe(want);
+        }
+        for (const [age, want] of Object.entries(withOptIn)) {
+          expect(result.provesAge(Number(age), { allowTest: true }), `${name} ${age} allowTest`).toBe(want);
+        }
+      }
+    });
+  }
 });
