@@ -184,9 +184,12 @@ of truth. Grant access only when all of these hold:
   result token copied from somebody else's callback is a real success, for
   somebody else.
 - **It proves the age you require:** `result.provesAge(REQUIRED_MIN_AGE)`,
-  with your own server-side setting. It is false for a failed session, for an
-  ID verification (no age gate), and for a weaker result (an 18+ result when
-  you now require 21).
+  with your own server-side setting. It is true when the result is verified
+  and its age gate (`checks.age.gate`) is at least that age. It is false for a
+  failed session, for an ID verification (no age gate), and for a weaker
+  result (an 18+ result when you now require 21). It does not need
+  `checks.age.passed`: a returning user who reused their Xident ID passes
+  with the gate but without a new age check in that session.
 
 ```typescript
 // Express: GET route registered at your callback_url
@@ -220,8 +223,8 @@ result.isVerified()      // true if verification succeeded
 result.isFailed()        // true if verification failed
 result.isPending()       // true if still in progress
 result.isTerminal()      // true if no more changes possible
-result.provesAge(18)     // passed AND proved at least 18 (false for an id_verification)
-result.ageBracket()      // 12, 15, 18, 21, or 25 when the age check passed, else null (always null for an id_verification)
+result.provesAge(18)     // verified AND checks.age.gate >= 18 (false for an id_verification, which has no gate)
+result.ageBracket()      // 12, 15, 18, 21, or 25 when that age was proven, else null (always null for an id_verification)
 result.method()          // "full" | "age_check" | "xident_id" | "eu_wallet" (or null)
 result.reason            // e.g. "age_below_threshold" (empty string on success)
 result.externalUserId    // the user_id you sent at init (or null)

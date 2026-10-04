@@ -314,22 +314,35 @@ export class SessionResult {
   }
 
   /**
-   * The verified age bracket (12, 15, 18, 21, 25), or `null` if the age
-   * check didn't pass (or wasn't performed at all).
+   * The verified age bracket (12, 15, 18, 21, 25), or `null` when none was
+   * proven.
+   *
+   * The gate when the age check passed, or when the session passed with a
+   * gate: a returning user who reused their Xident ID (`verification_type`
+   * `xident_id`) proves the gate without a new age check in this session, so
+   * `checks.age.passed` is false there. `null` for an ID verification (no
+   * gate).
    */
   ageBracket(): number | null {
-    return this.checks.age.passed ? this.checks.age.gate : null;
+    const { passed, gate } = this.checks.age;
+    if (gate === null || gate <= 0) return null;
+    return passed || this.provesAge(gate) ? gate : null;
   }
 
   /**
    * The session passed AND proved an age of at least `minAge`.
    *
    * Pass the age YOUR server requires (a constant or server config), never a
-   * value from the browser. True only when the session is `success`, the age
-   * check passed, and its gate (the band the session was checked against) is
-   * at least `minAge`. Because the API rounds an init `min_age` up to the
-   * band (19 is checked as 21), a session started with your own `min_age`
-   * satisfies `provesAge(min_age)` when it passes.
+   * value from the browser. True exactly when `verified` is true, the result
+   * has an age gate (`checks.age.gate`, the band the session was checked
+   * against), and that gate is at least `minAge`. Because the API rounds an
+   * init `min_age` up to the band (19 is checked as 21), a session started
+   * with your own `min_age` satisfies `provesAge(min_age)` when it passes.
+   *
+   * It does not read `checks.age.passed`: a returning user who reused their
+   * Xident ID (`verification_type` `xident_id`) passes with the gate but with
+   * `checks.age.performed` and `passed` false, because that session captured
+   * no new evidence. The age was proven when the account was verified.
    *
    * False for an ID verification (`purpose: 'id_verification'`): it has no
    * age gate, so it is not an age verification. False for a passed 18+
@@ -341,9 +354,9 @@ export class SessionResult {
    * verification for.
    */
   provesAge(minAge: number): boolean {
-    if (!this.isVerified()) return false;
-    const { passed, gate } = this.checks.age;
-    return passed && gate !== null && gate >= minAge;
+    if (!this.verified || !this.isVerified()) return false;
+    const { gate } = this.checks.age;
+    return gate !== null && gate > 0 && gate >= minAge;
   }
 
   /** How this session was verified — an alias for {@link verificationType}. */

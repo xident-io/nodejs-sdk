@@ -292,6 +292,8 @@ describe('verification.init: the API refusals still reach the caller', () => {
  * `checks.age.gate` removed: from this release an ID verification stores
  * min_age 0, so the API leaves the gate out (`omitempty`), while the age
  * check still reads performed and passed from the document date of birth.
+ * `tenant_result_v1_xident_id_reuse.json` is the shape of a Xident ID reuse,
+ * built from the API code (see the reuse tests below).
  */
 function fixture(name: string): Record<string, unknown> {
   return JSON.parse(fs.readFileSync(path.join(__dirname, 'testdata', name), 'utf8')) as Record<
@@ -336,17 +338,51 @@ describe('SessionResult.provesAge', () => {
     }
   });
 
-  it('is false when the age check itself did not pass', () => {
+  it('is false when verified is false, even with status success', () => {
+    const r = SessionResult.fromObject({ ...golden, verified: false });
+    expect(r.provesAge(18)).toBe(false);
+  });
+
+  it('treats a gate of 0 as no gate', () => {
     const checks = golden['checks'] as Record<string, unknown>;
     const r = SessionResult.fromObject({
       ...golden,
-      checks: { ...checks, age: { performed: true, passed: false, gate: 21 } },
+      checks: { ...checks, age: { performed: true, passed: true, gate: 0 } },
     });
-    expect(r.provesAge(18)).toBe(false);
+    expect(r.provesAge(12)).toBe(false);
+    expect(r.provesAge(0)).toBe(false); // even a caller asking for no age gets no proof from gate 0
+    expect(r.ageBracket()).toBeNull();
   });
 
   it('is false for a result with no checks at all', () => {
     const r = SessionResult.fromObject({ token: 'xtk_x', status: 'success', verified: true });
     expect(r.provesAge(12)).toBe(false);
+  });
+});
+
+/**
+ * A returning user who reused their Xident ID (`/accounts/reuse`): the
+ * session passes with `verification_type` `xident_id` and the gate, but
+ * `checks.age.performed` and `passed` are false, because this session
+ * captured no new evidence. Built from the API code (api PR #45 at c2d6890:
+ * internal/api/handlers/verify/account_reuse.go completes the session with
+ * kind xident_id; session_result_view.go buildResultChecks sets the gate from
+ * the session's min_age and performed/passed only from an age result or a
+ * document date of birth).
+ */
+describe('SessionResult of a Xident ID reuse (gate, but no age check in this session)', () => {
+  const reuse = SessionResult.fromObject(fixture('tenant_result_v1_xident_id_reuse.json'));
+
+  it('parses the reuse shape', () => {
+    expect(reuse.isVerified()).toBe(true);
+    expect(reuse.verificationType).toBe('xident_id');
+    expect(reuse.checks.age).toEqual({ performed: false, passed: false, gate: 21 });
+  });
+
+  it('proves its gate: true for 18 and 21, false for 25', () => {
+    expect(reuse.provesAge(18)).toBe(true);
+    expect(reuse.provesAge(21)).toBe(true);
+    expect(reuse.provesAge(25)).toBe(false);
+    expect(reuse.ageBracket()).toBe(21);
   });
 });
