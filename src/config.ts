@@ -61,6 +61,9 @@ const DEFAULTS = {
  *
  * Mirrors the PHP SDK's Config class — readonly, validated at construction time.
  */
+/** The key prefixes the server SDK accepts: secret keys and agent keys. */
+const SERVER_KEY_PREFIXES = ['sk_live_', 'sk_test_', 'ak_live_', 'ak_test_'] as const;
+
 export class XidentConfig {
   static readonly SDK_VERSION = DEFAULTS.SDK_VERSION;
   static readonly API_VERSION = DEFAULTS.API_VERSION;
@@ -80,12 +83,14 @@ export class XidentConfig {
     }
     if (apiKey.startsWith('pk_')) {
       throw new Error(
-        'Public keys (pk_*) cannot be used with the server SDK. Use your secret key (sk_live_* or sk_test_*).'
+        'Public keys (pk_*) cannot be used with the server SDK. Use your secret key (sk_live_* or sk_test_*) or an agent key (ak_live_* or ak_test_*).'
       );
     }
-    if (!apiKey.startsWith('sk_live_') && !apiKey.startsWith('sk_test_')) {
+    // Server keys only: a secret key, or an agent key (ak_), which the API
+    // also accepts on POST /verify/v1/init when it carries the needed scope.
+    if (!SERVER_KEY_PREFIXES.some((prefix) => apiKey.startsWith(prefix))) {
       throw new Error(
-        'Invalid API key format. Must start with "sk_live_" or "sk_test_".'
+        'Invalid API key format. Must start with "sk_live_", "sk_test_", "ak_live_" or "ak_test_".'
       );
     }
 

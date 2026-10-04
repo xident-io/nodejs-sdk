@@ -61,9 +61,14 @@ checks the same rules before it sends anything:
 - **An `id_verification` takes no `min_age`** (leave it out, or send 0), and
   cannot use `verification_mode: 'facial'`: an ID verification always needs a
   document, and it always checks liveness and the face match.
-- **`init` needs your secret key.** The API answers a public key (`pk_`) with
-  403 `SECRET_KEY_REQUIRED`; this SDK already refuses one in its constructor.
-  Never put a secret key in a browser or a mobile app.
+- **`init` needs a server key:** your secret key (`sk_live_`, `sk_test_`) or
+  an agent key (`ak_live_`, `ak_test_`). The API answers a public key (`pk_`)
+  with 403 `SECRET_KEY_REQUIRED`; this SDK already refuses one in its
+  constructor. Never put a server key in a browser or a mobile app.
+- **Decide the settings on your server.** The minimum age and the user id
+  come from your own code and your own login session, never from the request
+  the browser sends. A page that posts `min_age` to your backend lets the
+  visitor pick 12.
 
 A refused call throws `ValidationError` with the API's code: `MISSING_USER_ID`,
 `INVALID_MIN_AGE` or `INVALID_VERIFICATION_MODE`. When the SDK refuses it, no
@@ -77,11 +82,14 @@ import { Xident } from '@xident/node';
 
 const xident = new Xident('sk_live_your_key_here');
 
+// Your own setting, on your server. Never take it from the browser.
+const REQUIRED_MIN_AGE = 18; // 12 to 25, rounded up to the band (19 is enforced as 21)
+
 // 1. Create a verification session, then redirect the browser to init.verifyUrl
 const init = await xident.verification.init({
   callback_url: 'https://your-site.com/verify/callback', // a GET route you own
-  min_age: 18,           // 12 to 25, rounded up to the band (19 is enforced as 21)
-  user_id: 'user_12345', // required: your own identifier for this person
+  min_age: REQUIRED_MIN_AGE,
+  user_id: currentUser.id, // required: the signed-in user, from YOUR session
 });
 
 console.log('Redirect user to:', init.verifyUrl);
@@ -93,7 +101,9 @@ console.log('Redirect user to:', init.verifyUrl);
 //    In that GET route, read the xtk_ RESULT token and verify it server-side:
 const result = await xident.verification.getResult(resultTokenFromQuery); // xtk_...
 
-if (result.isVerified()) {
+// Grant access only when the result belongs to the signed-in user AND proves
+// your own required age. Never use the user_id or status from the query string.
+if (result.externalUserId === currentUser.id && result.provesAge(REQUIRED_MIN_AGE)) {
   console.log('User verified! Age bracket:', result.ageBracket());
 }
 ```
@@ -119,8 +129,9 @@ const xident = new Xident('sk_live_xxx', {
 ### `verification.init(params)`
 
 Create an init token for starting a verification session. Every setting of
-the session comes from this call, made with your secret key on your server;
-nothing the browser sends can change it.
+the session comes from this call, made with your server key on your server;
+nothing the browser sends can change it. So take `min_age` and `user_id` from
+your own code and login session, never from the request body.
 
 ```typescript
 const init = await xident.verification.init({
@@ -164,19 +175,31 @@ parameters** (a plain GET redirect — this is NOT the webhook):
 | `token` | the `xtk_…` **result token** (different from the `xit_` init token) |
 | `user_id` | the `user_id` you sent at init |
 
-Read the `token` and verify it server-side. Treat the `status` param as a hint
-only — `getResult()` is the source of truth.
+Read the `token` and verify it server-side. Treat the `status` and `user_id`
+params as hints only: anyone can edit a URL, and `getResult()` is the source
+of truth. Grant access only when all of these hold:
+
+- **The result belongs to the signed-in user:** `result.externalUserId` equals
+  the user id your server sent at init, taken from your own login session. A
+  result token copied from somebody else's callback is a real success, for
+  somebody else.
+- **It proves the age you require:** `result.provesAge(REQUIRED_MIN_AGE)`,
+  with your own server-side setting. It is false for a failed session, for an
+  ID verification (no age gate), and for a weaker result (an 18+ result when
+  you now require 21).
 
 ```typescript
 // Express: GET route registered at your callback_url
+const REQUIRED_MIN_AGE = 18; // your own setting, the same value you send at init
+
 app.get('/verify/callback', async (req, res) => {
-  const { status, token, user_id } = req.query;
+  const userId = req.user?.id; // from YOUR login session, never from req.query
+  if (!userId) return res.redirect('/login');
+  if (req.query.status === 'canceled') return res.redirect('/verify/canceled');
 
-  if (status === 'canceled') return res.redirect('/verify/canceled');
-
-  const result = await xident.verification.getResult(String(token)); // xtk_...
-  if (result.isVerified()) {
-    // mark user_id as verified in your database
+  const result = await xident.verification.getResult(String(req.query.token)); // xtk_...
+  if (result.externalUserId === userId && result.provesAge(REQUIRED_MIN_AGE)) {
+    // mark userId as age-verified in your database
     return res.redirect('/verified');
   }
   return res.redirect('/failed');
@@ -197,6 +220,7 @@ result.isVerified()      // true if verification succeeded
 result.isFailed()        // true if verification failed
 result.isPending()       // true if still in progress
 result.isTerminal()      // true if no more changes possible
+result.provesAge(18)     // passed AND proved at least 18 (false for an id_verification)
 result.ageBracket()      // 12, 15, 18, 21, or 25 when the age check passed, else null (always null for an id_verification)
 result.method()          // "full" | "age_check" | "xident_id" | "eu_wallet" (or null)
 result.reason            // e.g. "age_below_threshold" (empty string on success)
@@ -254,6 +278,8 @@ callback above. Use them for out-of-band notifications; the browser callback +
 Verify webhook signatures using HMAC-SHA256 with constant-time comparison.
 
 ```typescript
+import { SessionResult } from '@xident/node';
+
 // Express.js example — use raw body!
 app.post('/webhooks/xident', express.raw({ type: 'application/json' }), (req, res) => {
   try {
@@ -264,9 +290,15 @@ app.post('/webhooks/xident', express.raw({ type: 'application/json' }), (req, re
     );
 
     switch (event.type) {
-      case 'session.success':
-        // Handle success
+      case 'session.success': {
+        // The webhook is signed, so its data can be trusted. Still check the
+        // user and the age, as on the callback.
+        const result = SessionResult.fromObject(event.data);
+        if (result.externalUserId && result.provesAge(REQUIRED_MIN_AGE)) {
+          // mark result.externalUserId as age-verified
+        }
         break;
+      }
       case 'session.failed':
         // Handle failure
         break;

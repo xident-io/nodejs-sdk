@@ -321,6 +321,31 @@ export class SessionResult {
     return this.checks.age.passed ? this.checks.age.gate : null;
   }
 
+  /**
+   * The session passed AND proved an age of at least `minAge`.
+   *
+   * Pass the age YOUR server requires (a constant or server config), never a
+   * value from the browser. True only when the session is `success`, the age
+   * check passed, and its gate (the band the session was checked against) is
+   * at least `minAge`. Because the API rounds an init `min_age` up to the
+   * band (19 is checked as 21), a session started with your own `min_age`
+   * satisfies `provesAge(min_age)` when it passes.
+   *
+   * False for an ID verification (`purpose: 'id_verification'`): it has no
+   * age gate, so it is not an age verification. False for a passed 18+
+   * session when you ask for 21: a result token from an older or weaker
+   * session does not prove your current threshold.
+   *
+   * This does not check WHO was verified: also compare
+   * {@link externalUserId} with the user your server started the
+   * verification for.
+   */
+  provesAge(minAge: number): boolean {
+    if (!this.isVerified()) return false;
+    const { passed, gate } = this.checks.age;
+    return passed && gate !== null && gate >= minAge;
+  }
+
   /** How this session was verified — an alias for {@link verificationType}. */
   method(): string | null {
     return this.verificationType;

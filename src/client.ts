@@ -20,8 +20,14 @@ export interface XidentClientOptions extends XidentOptions {
  * @example
  * ```ts
  * const xident = new Xident('sk_live_xxx');
- * const session = await xident.verification.init({ callback_url: '...' });
- * const result = await xident.verification.getResult(token);
+ * const init = await xident.verification.init({
+ *   callback_url: 'https://your-site.com/verify/callback',
+ *   min_age: 18,          // your own required age, never from the browser
+ *   user_id: currentUser.id,
+ * });
+ * // redirect the browser to init.verifyUrl; on the callback, with the xtk_ token:
+ * const result = await xident.verification.getResult(resultToken);
+ * const ok = result.externalUserId === currentUser.id && result.provesAge(18);
  * ```
  */
 export class Xident {
@@ -35,7 +41,7 @@ export class Xident {
   private _blacklist?: Blacklist;
 
   /**
-   * @param apiKey  Your Xident secret API key (sk_live_xxx or sk_test_xxx)
+   * @param apiKey  Your Xident secret key (sk_live_xxx or sk_test_xxx) or agent key (ak_live_xxx or ak_test_xxx)
    * @param options Configuration options
    */
   constructor(apiKey: string, options: XidentClientOptions = {}) {

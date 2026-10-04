@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { AuthenticationError, Xident, ValidationError, type InitParams } from '../src/index';
 import { SessionResult } from '../src/responses/session-result';
 import { MockTransport } from './helpers/mock-transport';
@@ -18,10 +20,10 @@ import { MockTransport } from './helpers/mock-transport';
 
 const CALLBACK = 'https://example.com/cb';
 
-function setup(): { mock: MockTransport; client: Xident } {
+function setup(apiKey = 'sk_test_abc'): { mock: MockTransport; client: Xident } {
   const mock = new MockTransport();
   mock.queueSuccess({ token: 'xit_ok', verify_url: 'https://verify.xident.io?t=xit_ok' });
-  return { mock, client: new Xident('sk_test_abc', { transport: mock.fetch }) };
+  return { mock, client: new Xident(apiKey, { transport: mock.fetch }) };
 }
 
 // Plain JavaScript callers are not held to the TypeScript type, so the
@@ -47,10 +49,17 @@ async function expectRefused(
   expect(mock.requestCount).toBe(0);
 }
 
-async function sentBody(params: InitParams): Promise<Record<string, unknown>> {
-  const { mock, client } = setup();
+/**
+ * Send `params` and return the body that went on the wire. Also asserts the
+ * request went to POST https://api.xident.io/verify/v1/init: a test that only
+ * counted requests would stay green if init posted to the wrong path.
+ */
+async function sentBody(params: InitParams, apiKey?: string): Promise<Record<string, unknown>> {
+  const { mock, client } = setup(apiKey);
   await client.verification.init(params);
   expect(mock.requestCount).toBe(1);
+  expect(mock.lastRequest?.method).toBe('POST');
+  expect(mock.lastRequest?.url).toBe('https://api.xident.io/verify/v1/init');
   return JSON.parse(String(mock.lastRequest?.body)) as Record<string, unknown>;
 }
 
@@ -166,7 +175,12 @@ describe('verification.init: an ID verification', () => {
       purpose: 'id_verification',
       min_age: 0,
     });
-    expect(body.min_age).toBe(0);
+    expect(body).toEqual({
+      callback_url: CALLBACK,
+      user_id: 'u-1',
+      purpose: 'id_verification',
+      min_age: 0,
+    });
   });
 
   it('refuses verification_mode facial', async () => {
@@ -202,7 +216,12 @@ describe('verification.init: an ID verification', () => {
       purpose: 'id_verification',
       verification_mode: mode,
     });
-    expect(body.verification_mode).toBe(mode);
+    expect(body).toEqual({
+      callback_url: CALLBACK,
+      user_id: 'u-1',
+      purpose: 'id_verification',
+      verification_mode: mode,
+    });
   });
 
   it('still requires user_id', async () => {
@@ -210,6 +229,40 @@ describe('verification.init: an ID verification', () => {
       untyped({ callback_url: CALLBACK, purpose: 'id_verification' }),
       'MISSING_USER_ID',
     );
+  });
+});
+
+describe('verification.init: what goes on the wire', () => {
+  it('sends every setting of an age verification unchanged', async () => {
+    const body = await sentBody({
+      callback_url: CALLBACK,
+      user_id: 'u-1',
+      min_age: 21,
+      purpose: 'age_verification',
+      verification_mode: 'document',
+      liveness_difficulty: 'hard',
+    });
+    expect(body).toEqual({
+      callback_url: CALLBACK,
+      user_id: 'u-1',
+      min_age: 21,
+      purpose: 'age_verification',
+      verification_mode: 'document',
+      liveness_difficulty: 'hard',
+    });
+  });
+
+  it.each(['ak_live_agent', 'ak_test_agent'])('works with an agent key (%s)', async (key) => {
+    const { mock, client } = setup(key);
+    await client.verification.init({ callback_url: CALLBACK, user_id: 'u-1', min_age: 18 });
+
+    expect(mock.lastRequest?.url).toBe('https://api.xident.io/verify/v1/init');
+    expect(mock.lastRequest?.headers['X-API-Key']).toBe(key);
+    expect(JSON.parse(String(mock.lastRequest?.body))).toEqual({
+      callback_url: CALLBACK,
+      user_id: 'u-1',
+      min_age: 18,
+    });
   });
 });
 
@@ -233,29 +286,67 @@ describe('verification.init: the API refusals still reach the caller', () => {
 });
 
 /**
- * An ID verification session stores min_age 0 from this release, so the API
- * leaves `checks.age.gate` out of its result (the key is `omitempty`). The
- * parser must read the missing gate as "no gate", never as an age.
+ * Real payloads: `tenant_result_v1.golden.json` is the API's own golden
+ * (api `internal/domain/services/testdata/tenant_result_v1.golden.json`,
+ * gate 21). `tenant_result_v1_id_no_gate.json` is the same result with
+ * `checks.age.gate` removed: from this release an ID verification stores
+ * min_age 0, so the API leaves the gate out (`omitempty`), while the age
+ * check still reads performed and passed from the document date of birth.
  */
-describe('SessionResult of an ID verification (no checks.age.gate)', () => {
-  it('parses a passed ID verification without a gate', () => {
-    const result = SessionResult.fromObject({
-      token: 'xtk_id',
-      status: 'success',
-      verified: true,
-      verification_type: 'full',
-      checks: {
-        liveness: { performed: true, passed: true },
-        age: { performed: false, passed: false },
-        document: { performed: true, passed: true, document_type: 'passport', country: 'DE' },
-        face_match: { performed: true, passed: true },
-      },
-    });
+function fixture(name: string): Record<string, unknown> {
+  return JSON.parse(fs.readFileSync(path.join(__dirname, 'testdata', name), 'utf8')) as Record<
+    string,
+    unknown
+  >;
+}
 
-    expect(result.isVerified()).toBe(true);
-    expect(result.checks.age).toEqual({ performed: false, passed: false, gate: null });
-    expect(result.ageBracket()).toBeNull();
-    expect(result.checks.document.passed).toBe(true);
-    expect(result.checks.faceMatch.passed).toBe(true);
+describe('SessionResult of an ID verification (no checks.age.gate)', () => {
+  const id = SessionResult.fromObject(fixture('tenant_result_v1_id_no_gate.json'));
+
+  it('parses the missing gate as no gate, never as an age', () => {
+    expect(id.isVerified()).toBe(true);
+    expect(id.checks.age).toEqual({ performed: true, passed: true, gate: null });
+    expect(id.ageBracket()).toBeNull();
+    expect(id.checks.document.passed).toBe(true);
+    expect(id.checks.faceMatch.passed).toBe(true);
+  });
+
+  it('is not an age verification: provesAge is false for every age', () => {
+    for (const age of [12, 15, 18, 21, 25]) {
+      expect(id.provesAge(age), String(age)).toBe(false);
+    }
+  });
+});
+
+describe('SessionResult.provesAge', () => {
+  const golden = fixture('tenant_result_v1.golden.json'); // gate 21, success
+
+  it('is true up to the gate and false above it', () => {
+    const r = SessionResult.fromObject(golden);
+    expect(r.provesAge(18)).toBe(true);
+    expect(r.provesAge(19)).toBe(true);
+    expect(r.provesAge(21)).toBe(true);
+    expect(r.provesAge(25)).toBe(false); // an older 21+ result does not prove 25+
+  });
+
+  it('is false when the session did not pass, whatever the gate says', () => {
+    for (const status of ['failed', 'canceled', 'pending', 'in_progress', 'expired']) {
+      const r = SessionResult.fromObject({ ...golden, status, verified: false });
+      expect(r.provesAge(18), status).toBe(false);
+    }
+  });
+
+  it('is false when the age check itself did not pass', () => {
+    const checks = golden['checks'] as Record<string, unknown>;
+    const r = SessionResult.fromObject({
+      ...golden,
+      checks: { ...checks, age: { performed: true, passed: false, gate: 21 } },
+    });
+    expect(r.provesAge(18)).toBe(false);
+  });
+
+  it('is false for a result with no checks at all', () => {
+    const r = SessionResult.fromObject({ token: 'xtk_x', status: 'success', verified: true });
+    expect(r.provesAge(12)).toBe(false);
   });
 });
