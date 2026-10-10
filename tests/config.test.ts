@@ -108,4 +108,18 @@ describe('XidentConfig', () => {
     const config = new XidentConfig('sk_test_abc123');
     expect(config.apiKey).toBe('sk_test_abc123');
   });
+
+  // The API accepts an agent key (ak_) on POST /verify/v1/init. Until this
+  // release the SDK refused it in the constructor, so an agent integration
+  // could not even build a client.
+  it('should accept ak_live_ and ak_test_ agent keys', () => {
+    expect(new XidentConfig('ak_live_abc123').apiKey).toBe('ak_live_abc123');
+    expect(new XidentConfig('ak_test_abc123').apiKey).toBe('ak_test_abc123');
+  });
+
+  it('should still refuse keys that only look similar', () => {
+    for (const key of ['ak_abc', 'ak_prod_abc', 'xat_abc', 'sk_abc', 'AK_LIVE_abc']) {
+      expect(() => new XidentConfig(key), key).toThrow('format');
+    }
+  });
 });

@@ -21,16 +21,34 @@ import { Xident, AuthenticationError, RateLimitError, ValidationError } from '@x
 
 const xident = new Xident(process.env.XIDENT_SECRET_KEY!);
 
+// The age YOUR site requires: 12 to 25. Xident rounds it up to 12, 15, 18, 21
+// or 25 (19 is enforced as 21). A server setting: never read it from the
+// request, or the visitor could send 12. Use the same value in the callback.
+const REQUIRED_MIN_AGE = 18;
+
+/**
+ * The signed-in user, from YOUR login session. Replace the body with your own
+ * lookup (Auth.js `auth()`, Clerk `auth()`, iron-session, ...). Until you do,
+ * nobody is signed in and the route answers 401. Never take the user id from
+ * the request body or the query string.
+ */
+async function getSignedInUserId(_req: NextRequest): Promise<string | null> {
+  return null;
+}
+
 // POST /api/xident — Create a verification session
 export async function POST(req: NextRequest) {
-  try {
-    const body = await req.json();
+  const userId = await getSignedInUserId(req);
+  if (!userId) {
+    return NextResponse.json({ error: 'Sign in first' }, { status: 401 });
+  }
 
+  try {
     const init = await xident.verification.init({
       // A GET route the browser is redirected to (NOT the webhook endpoint).
       callback_url: `${process.env.NEXT_PUBLIC_APP_URL}/verify/callback`,
-      min_age: body.minAge ?? 18,
-      user_id: body.userId,
+      min_age: REQUIRED_MIN_AGE, // the server's setting, not the request's
+      user_id: userId,           // the signed-in user, not the request's
     });
 
     // init.token is the xit_ init token — only used to build verifyUrl.
@@ -63,27 +81,36 @@ export async function POST(req: NextRequest) {
  *
  * The widget redirects the BROWSER here (a GET, not a webhook) with query
  * params: ?status=success|failed|canceled&token=xtk_...&user_id=...
- * Read the xtk_ RESULT token and verify it server-side.
+ * Read the xtk_ RESULT token and verify it server-side. The status and user_id
+ * in the URL are hints only: anyone can edit a URL.
  *
  * import { NextRequest, NextResponse } from 'next/server';
  * import { Xident } from '@xident/node';
  *
  * const xident = new Xident(process.env.XIDENT_SECRET_KEY!);
+ * const REQUIRED_MIN_AGE = 18; // the same server setting as in app/api/xident/route.ts
  *
  * export async function GET(req: NextRequest) {
+ *   const base = process.env.NEXT_PUBLIC_APP_URL!;
+ *   const userId = await getSignedInUserId(req); // YOUR session, never the query
+ *   if (!userId) {
+ *     return NextResponse.redirect(`${base}/login`);
+ *   }
+ *
  *   const params = req.nextUrl.searchParams;
  *   const status = params.get('status');
  *   const token = params.get('token');   // xtk_ result token (NOT init.token)
- *   const userId = params.get('user_id');
- *   const base = process.env.NEXT_PUBLIC_APP_URL!;
  *
  *   if (status === 'canceled' || !token) {
  *     return NextResponse.redirect(`${base}/verify/canceled`);
  *   }
  *
  *   const result = await xident.verification.getResult(token);
- *   if (result.isVerified()) {
- *     // mark `userId` verified in your database
+ *   // Grant access only when the result belongs to the signed-in user AND
+ *   // proves the age this site requires (false for an ID-only result, and
+ *   // for a weaker 18+ result when you require 21).
+ *   if (result.externalUserId === userId && result.provesAge(REQUIRED_MIN_AGE)) {
+ *     // mark `userId` age-verified in your database
  *     return NextResponse.redirect(`${base}/verified`);
  *   }
  *   return NextResponse.redirect(`${base}/failed`);
@@ -94,6 +121,8 @@ export async function POST(req: NextRequest) {
  * OPTIONAL webhook handler — place at: app/api/xident/webhook/route.ts
  *
  * A separate server-to-server channel; NOT the browser callback above.
+ *
+ * import { SessionResult } from '@xident/node';
  *
  * export async function POST(req: NextRequest) {
  *   const body = await req.text();
@@ -107,9 +136,15 @@ export async function POST(req: NextRequest) {
  *     );
  *
  *     switch (event.type) {
- *       case 'session.success':
- *         // Update user record in your database
+ *       case 'session.success': {
+ *         // Signed by Xident, so its data can be trusted. Check the age
+ *         // anyway: a success for an ID verification proves no age.
+ *         const result = SessionResult.fromObject(event.data);
+ *         if (result.externalUserId && result.provesAge(REQUIRED_MIN_AGE)) {
+ *           // mark result.externalUserId as age-verified
+ *         }
  *         break;
+ *       }
  *       case 'session.failed':
  *         // Handle failure
  *         break;

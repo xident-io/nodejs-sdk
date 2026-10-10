@@ -9,13 +9,27 @@ const xident = new Xident('sk_test_your_key_here', {
   // baseUrl: 'http://localhost:9000',  // uncomment for local development
 });
 
+// The age YOUR site requires, a server setting: 12 to 25, rounded up to the
+// band by Xident (19 is enforced as 21). Never take it from the browser.
+const REQUIRED_MIN_AGE = 18;
+
+// The signed-in user, from YOUR login session (hard-coded so this script runs).
+const SIGNED_IN_USER_ID = 'user_12345';
+
+// This script runs with a TEST key. A test key settles every session at once,
+// with no real check, and the result says `test: true`; provesAge refuses it
+// unless you opt in. Opt in only for local development with a test key, and
+// only on purpose: XIDENT_ALLOW_TEST_RESULTS=1 npx tsx examples/basic.ts
+// Production code never passes allowTest.
+const ALLOW_TEST_RESULTS = process.env['XIDENT_ALLOW_TEST_RESULTS'] === '1';
+
 async function main() {
   // 1. Create an init token, then redirect the browser to init.verifyUrl.
   console.log('Creating verification session...');
   const init = await xident.verification.init({
     callback_url: 'https://your-site.com/verify/callback', // a GET route you own
-    min_age: 18,
-    user_id: 'user_12345',
+    min_age: REQUIRED_MIN_AGE,
+    user_id: SIGNED_IN_USER_ID, // required: your own identifier for this person
   });
 
   console.log('Init token (xit_, one-time, 10 min):', init.token);
@@ -25,7 +39,7 @@ async function main() {
   //    with query params: ?status=success|failed|canceled&token=xtk_...&user_id=...
   //    In your callback GET handler you'd read them from the request, e.g.:
   //
-  //      const { status, token, user_id } = req.query;
+  //      const { status, token } = req.query;
   //
   //    `token` here is the xtk_ RESULT token — NOT init.token. Pass THAT to
   //    getResult(). (Hard-coded below just so this script runs standalone.)
@@ -40,9 +54,17 @@ async function main() {
   console.log('Age bracket:', result.ageBracket());
   console.log('Method:', result.method());
 
-  // 3. Check status helpers
-  if (result.isVerified()) {
-    console.log('User is verified! Age bracket:', result.ageBracket());
+  // 3. Grant access only when the result belongs to the signed-in user AND
+  //    proves the age you require. Never use the user_id or status from the
+  //    callback URL: anyone can edit a URL, and a token copied from somebody
+  //    else's callback is a real success, for somebody else.
+  if (
+    result.externalUserId === SIGNED_IN_USER_ID &&
+    result.provesAge(REQUIRED_MIN_AGE, { allowTest: ALLOW_TEST_RESULTS })
+  ) {
+    console.log('User is age-verified! Age bracket:', result.ageBracket());
+  } else if (result.isVerified()) {
+    console.log('Verified, but not for this user or not for this age (for example an ID-only result).');
   } else if (result.isFailed()) {
     console.log('Verification failed.');
   } else if (result.isPending()) {

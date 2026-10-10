@@ -16,6 +16,7 @@ describe('verification.init with expected', () => {
 
     await client.verification.init({
       callback_url: 'https://example.com/cb',
+      user_id: 'user_1',
       purpose: 'id_verification',
       expected: { first_name: 'Jane', last_name: 'Smith', date_of_birth: '1990-05-14', nationality: 'GB' },
       mismatch_policy: 'review',
@@ -36,7 +37,7 @@ describe('verification.init with expected', () => {
     mock.queueSuccess({ token: 'xit_plain', verify_url: 'https://verify.xident.io?t=xit_plain' });
     const client = new Xident('sk_test_abc', { transport: mock.fetch });
 
-    await client.verification.init({ callback_url: 'https://example.com/cb', min_age: 18 });
+    await client.verification.init({ callback_url: 'https://example.com/cb', user_id: 'user_1', min_age: 18 });
 
     const body = JSON.parse(String(mock.lastRequest?.body)) as Record<string, unknown>;
     expect(body).not.toHaveProperty('expected');

@@ -79,7 +79,11 @@ describe('Xident', () => {
     mock.queueSuccess({ token: 'xit_abc', verify_url: 'https://verify.xident.io/xit_abc' });
 
     const client = new Xident('sk_test_abc', { transport: mock.fetch });
-    const result = await client.verification.init({ callback_url: 'https://example.com/callback' });
+    const result = await client.verification.init({
+      callback_url: 'https://example.com/callback',
+      user_id: 'user_1',
+      min_age: 18,
+    });
 
     expect(result.token).toBe('xit_abc');
     expect(mock.requestCount).toBe(1);

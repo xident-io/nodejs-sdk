@@ -47,6 +47,35 @@ This SDK still tolerates payloads from a deployment predating this change —
 `fromObject()` never throws on a missing `checks` object, it falls back to an
 all-`performed: false` zero value.
 
+## The age-gate release of the API
+
+From this API release, `POST /verify/v1/init` is stricter, and this SDK
+checks the same rules before it sends anything:
+
+- **`user_id` is required.** Your own identifier for the person being
+  verified. It comes back on the callback and in the result.
+- **`min_age` is a whole number from 12 to 25** for an age verification, and
+  required there. Xident rounds it up to the next of 12, 15, 18, 21 or 25 and
+  enforces that band, so 19 is enforced as 21. Values that used to work, such
+  as 30 or 99, are now refused.
+- **An `id_verification` takes no `min_age`** (leave it out, or send 0), and
+  cannot use `verification_mode: 'facial'`: an ID verification always needs a
+  document, and it always checks liveness and the face match.
+- **`init` needs a server key:** your secret key (`sk_live_`, `sk_test_`) or
+  an agent key (`ak_live_`, `ak_test_`). The API answers a public key (`pk_`)
+  with 403 `SECRET_KEY_REQUIRED`; this SDK already refuses one in its
+  constructor. Never put a server key in a browser or a mobile app.
+- **Decide the settings on your server.** The minimum age and the user id
+  come from your own code and your own login session, never from the request
+  the browser sends. A page that posts `min_age` to your backend lets the
+  visitor pick 12.
+
+A refused call throws `ValidationError` with the API's code and status 400:
+`INVALID_REQUEST`, `MISSING_CALLBACK_URL`, `MISSING_USER_ID`, `INVALID_PURPOSE`,
+`INVALID_MIN_AGE` or `INVALID_VERIFICATION_MODE`, checked in the API's order. When the SDK refuses it, no
+request is sent and `requestId` is `null`. See [Error Handling](#error-handling)
+for every new code.
+
 ## Quick Start
 
 ```typescript
@@ -54,11 +83,14 @@ import { Xident } from '@xident/node';
 
 const xident = new Xident('sk_live_your_key_here');
 
+// Your own setting, on your server. Never take it from the browser.
+const REQUIRED_MIN_AGE = 18; // 12 to 25, rounded up to the band (19 is enforced as 21)
+
 // 1. Create a verification session, then redirect the browser to init.verifyUrl
 const init = await xident.verification.init({
   callback_url: 'https://your-site.com/verify/callback', // a GET route you own
-  min_age: 18,
-  user_id: 'user_12345',
+  min_age: REQUIRED_MIN_AGE,
+  user_id: currentUser.id, // required: the signed-in user, from YOUR session
 });
 
 console.log('Redirect user to:', init.verifyUrl);
@@ -70,7 +102,9 @@ console.log('Redirect user to:', init.verifyUrl);
 //    In that GET route, read the xtk_ RESULT token and verify it server-side:
 const result = await xident.verification.getResult(resultTokenFromQuery); // xtk_...
 
-if (result.isVerified()) {
+// Grant access only when the result belongs to the signed-in user AND proves
+// your own required age. Never use the user_id or status from the query string.
+if (result.externalUserId === currentUser.id && result.provesAge(REQUIRED_MIN_AGE)) {
   console.log('User verified! Age bracket:', result.ageBracket());
 }
 ```
@@ -95,16 +129,20 @@ const xident = new Xident('sk_live_xxx', {
 
 ### `verification.init(params)`
 
-Create an init token for starting a verification session.
+Create an init token for starting a verification session. Every setting of
+the session comes from this call, made with your server key on your server;
+nothing the browser sends can change it. So take `min_age` and `user_id` from
+your own code and login session, never from the request body.
 
 ```typescript
 const init = await xident.verification.init({
   callback_url: 'https://your-site.com/verify/callback', // required, HTTPS (or http://localhost in dev)
-  min_age: 18,             // 1–99 (0–99 when purpose is "id_verification")
-  user_id: 'user_123',    // your internal user ID (echoed back on the callback)
+  user_id: 'user_123',    // required: your own identifier for the person being verified
+  min_age: 18,            // required for age_verification: 12 to 25, rounded up to 12, 15, 18, 21 or 25
   theme: 'system',        // "light" | "dark" | "system" (default "system")
   locale: 'de',           // widget language
-  purpose: 'age_verification', // or "id_verification" (allows min_age: 0)
+  purpose: 'age_verification', // or "id_verification" (then no min_age)
+  verification_mode: 'document', // optional: "auto" (default) | "document" | "facial"
   liveness_difficulty: 'medium', // optional: "easy" | "medium" | "hard"
   expected: { first_name: 'Jane', last_name: 'Smith', date_of_birth: '1990-05-14' }, // data match, see below
   mismatch_policy: 'report',   // or 'review'
@@ -113,6 +151,19 @@ const init = await xident.verification.init({
 // init.token     — short-lived xit_ init token (one-time, 10 min); only used to build verifyUrl
 // init.verifyUrl — redirect the browser here (verify.xident.io?t=<xit_...>)
 ```
+
+The rules for these parameters:
+
+| Parameter | Rule |
+|---|---|
+| `user_id` | Required. Your own identifier for the person being verified. It comes back on the callback and in the result. Sent exactly as given. |
+| `min_age` | Required for `age_verification`: a whole number from 12 to 25. Xident rounds it up to the next of 12, 15, 18, 21 or 25 and enforces that band, so 19 is enforced as 21. An `id_verification` takes no `min_age`. |
+| `purpose` | `age_verification` (default) or `id_verification`. An ID verification always checks liveness, a document and a face match. |
+| `verification_mode` | `auto` (default), `document` or `facial`. `facial` cannot be combined with `purpose: 'id_verification'`, which always needs a document. |
+| `liveness_difficulty` | `easy` (default), `medium` or `hard`. Any other value is refused by the API. |
+
+To see a failed session while you test, use a test key (`sk_test_`) and a
+`user_id` that ends in `+fail`.
 
 ### Handling the callback
 
@@ -123,21 +174,39 @@ parameters** (a plain GET redirect — this is NOT the webhook):
 |---|---|
 | `status` | `success` \| `failed` \| `canceled` |
 | `token` | the `xtk_…` **result token** (different from the `xit_` init token) |
-| `user_id` | echoed back if you supplied one |
+| `user_id` | the `user_id` you sent at init |
 
-Read the `token` and verify it server-side. Treat the `status` param as a hint
-only — `getResult()` is the source of truth.
+Read the `token` and verify it server-side. Treat the `status` and `user_id`
+params as hints only: anyone can edit a URL, and `getResult()` is the source
+of truth. Grant access only when all of these hold:
+
+- **The result belongs to the signed-in user:** `result.externalUserId` equals
+  the user id your server sent at init, taken from your own login session. A
+  result token copied from somebody else's callback is a real success, for
+  somebody else.
+- **It proves the age you require:** `result.provesAge(REQUIRED_MIN_AGE)`,
+  with your own server-side setting. It is true when the result is verified
+  and its age gate (`checks.age.gate`) is at least that age. It is false for a
+  failed session, for an ID verification (no age gate), and for a weaker
+  result (an 18+ result when you now require 21). It does not need
+  `checks.age.passed`: a returning user who reused their Xident ID passes
+  with the gate but without a new age check in that session. It is false for
+  a test-key result (`result.test`), which settles with no real check. Only
+  code that runs with a test key during development may pass
+  `result.provesAge(age, { allowTest: true })`; production code never does.
 
 ```typescript
 // Express: GET route registered at your callback_url
+const REQUIRED_MIN_AGE = 18; // your own setting, the same value you send at init
+
 app.get('/verify/callback', async (req, res) => {
-  const { status, token, user_id } = req.query;
+  const userId = req.user?.id; // from YOUR login session, never from req.query
+  if (!userId) return res.redirect('/login');
+  if (req.query.status === 'canceled') return res.redirect('/verify/canceled');
 
-  if (status === 'canceled') return res.redirect('/verify/canceled');
-
-  const result = await xident.verification.getResult(String(token)); // xtk_...
-  if (result.isVerified()) {
-    // mark user_id as verified in your database
+  const result = await xident.verification.getResult(String(req.query.token)); // xtk_...
+  if (result.externalUserId === userId && result.provesAge(REQUIRED_MIN_AGE)) {
+    // mark userId as age-verified in your database
     return res.redirect('/verified');
   }
   return res.redirect('/failed');
@@ -158,12 +227,14 @@ result.isVerified()      // true if verification succeeded
 result.isFailed()        // true if verification failed
 result.isPending()       // true if still in progress
 result.isTerminal()      // true if no more changes possible
-result.ageBracket()      // 12, 15, 18, 21, or 25 — only when the age check passed, else null
+result.provesAge(18)     // verified AND not a test-key result AND checks.age.gate >= 18 (false for an id_verification, which has no gate)
+result.test              // true for a test-key result: it settled with no real check and proves nothing
+result.ageBracket()      // 12, 15, 18, 21, or 25 when that age was proven, else null (always null for an id_verification)
 result.method()          // "full" | "age_check" | "xident_id" | "eu_wallet" (or null)
 result.reason            // e.g. "age_below_threshold" (empty string on success)
-result.externalUserId    // your user_id, if you supplied one (or null)
+result.externalUserId    // the user_id you sent at init (or null)
 result.checks.liveness   // { performed, passed }
-result.checks.age        // { performed, passed, gate }  — gate is the age threshold tested against
+result.checks.age        // { performed, passed, gate }: gate is the age band tested against, null for an id_verification
 result.checks.document   // { performed, passed, documentType, country }
 result.checks.faceMatch  // { performed, passed }
 result.checks.dataMatch  // { performed, passed, fields } or null unless you sent `expected`
@@ -182,7 +253,8 @@ carries only verdicts, one per field you asked about.
 ```typescript
 const init = await xident.verification.init({
   callback_url: 'https://your-site.com/verify/callback',
-  purpose: 'id_verification', // a data match needs a document
+  user_id: 'user_123',
+  purpose: 'id_verification', // a data match needs a document; no min_age
   expected: {
     first_name: 'Jane',
     last_name: 'Smith',
@@ -214,6 +286,8 @@ callback above. Use them for out-of-band notifications; the browser callback +
 Verify webhook signatures using HMAC-SHA256 with constant-time comparison.
 
 ```typescript
+import { SessionResult } from '@xident/node';
+
 // Express.js example — use raw body!
 app.post('/webhooks/xident', express.raw({ type: 'application/json' }), (req, res) => {
   try {
@@ -224,9 +298,15 @@ app.post('/webhooks/xident', express.raw({ type: 'application/json' }), (req, re
     );
 
     switch (event.type) {
-      case 'session.success':
-        // Handle success
+      case 'session.success': {
+        // The webhook is signed, so its data can be trusted. Still check the
+        // user and the age, as on the callback.
+        const result = SessionResult.fromObject(event.data);
+        if (result.externalUserId && result.provesAge(REQUIRED_MIN_AGE)) {
+          // mark result.externalUserId as age-verified
+        }
         break;
+      }
       case 'session.failed':
         // Handle failure
         break;
@@ -332,7 +412,7 @@ All errors extend `XidentError` with `errorCode`, `requestId`, and `httpStatus`.
 import { Xident, XidentError, AuthenticationError, RateLimitError } from '@xident/node';
 
 try {
-  await xident.verification.init({ callback_url: '...' });
+  await xident.verification.init({ callback_url: '...', user_id: 'user_123', min_age: 18 });
 } catch (err) {
   if (err instanceof RateLimitError) {
     console.log('Retry after', err.retryAfter, 'seconds');
@@ -352,6 +432,23 @@ try {
 | `RateLimitError` | 429 | Rate limit exceeded |
 | `ServerError` | 5xx | Server-side error (retried automatically) |
 | `NetworkError` | n/a | DNS, timeout, connection failure |
+
+Error codes of `verification.init()`:
+
+| Code | Error Class | When |
+|---|---|---|
+| `INVALID_REQUEST` | `ValidationError` (400) | `callback_url`, `user_id` or `purpose` is not a string (the API's JSON decoder refuses the body). The SDK refuses it before sending. |
+| `MISSING_CALLBACK_URL` | `ValidationError` (400) | No `callback_url`. The SDK refuses it before sending. |
+| `MISSING_USER_ID` | `ValidationError` (400) | No `user_id`, or only spaces. The SDK refuses it before sending. |
+| `INVALID_PURPOSE` | `ValidationError` (400) | A `purpose` other than `age_verification` or `id_verification`. The SDK refuses it before sending, before it looks at `min_age`. |
+| `INVALID_MIN_AGE` | `ValidationError` (400) | An age verification without a whole `min_age` from 12 to 25, or an ID verification with a `min_age` other than 0. The SDK refuses it before sending. |
+| `INVALID_VERIFICATION_MODE` | `ValidationError` (400) | `purpose: 'id_verification'` with `verification_mode: 'facial'`. The SDK refuses it before sending. |
+| `INVALID_LIVENESS_DIFFICULTY` | `ValidationError` (400) | A `liveness_difficulty` other than `easy`, `medium` or `hard`. |
+| `INVALID_USER_ID` | `ValidationError` (400) | A `user_id` that starts like a Xident key or token. |
+| `IDEMPOTENCY_KEY_MISMATCH` | `ValidationError` (422) | An `Idempotency-Key` header reused with a different request body. |
+| `SECRET_KEY_REQUIRED` | `AuthenticationError` (403) | The request was made with a public key. |
+
+When the SDK refuses a call, no request is sent and `requestId` is `null`.
 
 ## Requirements
 

@@ -81,6 +81,8 @@ describe('public entry point', () => {
 
     const init = await client.verification.init({
       callback_url: 'https://example.com/cb',
+      user_id: 'user_1',
+      min_age: 18,
     });
     expect(init).toBeInstanceOf(sdk.InitResult);
     expect(init.token).toBe('xit_abc');
