@@ -15,10 +15,15 @@ export interface BlacklistAddBySessionParams {
    * Token of one of YOUR terminal DOCUMENT verification sessions (max 100
    * chars). Works for as long as your data retention setting keeps the
    * session's face embedding (0, 30, 90, 180 or 365 days, default 365,
-   * set in the dashboard); after that it is permanently deleted.
+   * set in the dashboard); after that it is permanently deleted. The
+   * period is fixed when the embedding is stored: raising the setting
+   * later does not extend an older session, and lowering it deletes older
+   * ones. With 0 days no embedding is stored, but a session less than 24
+   * hours old can still be blacklisted, from the selfie still in storage.
    *
    * A browser-only (Path A) session is rejected with
-   * `SESSION_HAS_NO_FACE_DATA`; one past retention with
+   * `SESSION_HAS_NO_FACE_DATA`; one whose face data is no longer available
+   * (past your retention period and more than 24 hours old) with
    * `SESSION_FACE_DATA_EXPIRED`.
    */
   session_token: string;
@@ -86,12 +91,14 @@ export class Blacklist {
   /**
    * Blacklist the person from one of your verification sessions.
    *
-   * The server derives the face from the session and blacklists it — you
-   * never handle the image. The session must be terminal (a still-running
-   * session is rejected with a 409 `ValidationError`) and must be a DOCUMENT
-   * verification; blacklisting works while your data retention setting
-   * keeps its face embedding (at most 12 months). Async — the
-   * entry appears in {@link list} once processed.
+   * The server uses the session's stored face embedding or, for a session
+   * less than 24 hours old, the selfie still in storage, and blacklists the
+   * face; you never handle the image. The session must be terminal (a
+   * still-running session is rejected with a 409 `ValidationError`) and must
+   * be a DOCUMENT verification; blacklisting works while your data retention
+   * setting keeps its face embedding (at most 12 months, a period fixed when
+   * the embedding is stored) and, with 0 days, within 24 hours of the
+   * session. Async: the entry appears in {@link list} once processed.
    */
   async addBySession(
     params: BlacklistAddBySessionParams,
