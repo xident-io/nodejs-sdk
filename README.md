@@ -381,7 +381,8 @@ server. Additions are async — the entry appears in `list()` once processed.
 
 ```typescript
 // Blacklist the person from one of your completed verification sessions
-// (must be terminal and within the 24h document-retention window):
+// (must be terminal, and its face embedding still kept by your data
+// retention setting, at most 12 months):
 await xident.blacklist.addBySession({
   session_token: 'xvs_...',
   reason: 'chargeback fraud',

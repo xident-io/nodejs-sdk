@@ -13,8 +13,9 @@ export interface BlacklistListParams {
 export interface BlacklistAddBySessionParams {
   /**
    * Token of one of YOUR terminal DOCUMENT verification sessions (max 100
-   * chars). Works for 12 months after the session: the face embedding is
-   * retained for that period and then permanently deleted.
+   * chars). Works for as long as your data retention setting keeps the
+   * session's face embedding (0, 30, 90, 180 or 365 days, default 365,
+   * set in the dashboard); after that it is permanently deleted.
    *
    * A browser-only (Path A) session is rejected with
    * `SESSION_HAS_NO_FACE_DATA`; one past retention with
@@ -88,7 +89,8 @@ export class Blacklist {
    * The server derives the face from the session and blacklists it — you
    * never handle the image. The session must be terminal (a still-running
    * session is rejected with a 409 `ValidationError`) and must be a DOCUMENT
-   * verification; blacklisting works for 12 months after it. Async — the
+   * verification; blacklisting works while your data retention setting
+   * keeps its face embedding (at most 12 months). Async — the
    * entry appears in {@link list} once processed.
    */
   async addBySession(
