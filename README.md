@@ -380,11 +380,13 @@ or **image** only; embeddings are derived server-side and never leave the
 server. Additions are async — the entry appears in `list()` once processed.
 
 ```typescript
-// Blacklist the person from one of your completed verification sessions
-// (must be terminal, and its face embedding still kept by your data
-// retention setting, at most 12 months, a period fixed when the embedding
-// is stored; with 0 days, only within 24 hours of the session, from the
-// stored selfie):
+// Blacklist the person from one of your completed verification sessions.
+// It must be terminal, and its face embedding still kept by your data
+// retention setting (at most 12 months, a period fixed when the embedding
+// is stored). Without a stored embedding (for example with 0 days),
+// blacklisting works only while the session's selfie is still stored
+// (deleted within 24 hours of upload; about 23 hours by default), and only
+// if the session took a selfie.
 await xident.blacklist.addBySession({
   session_token: 'xvs_...',
   reason: 'chargeback fraud',
