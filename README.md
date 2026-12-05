@@ -479,3 +479,5 @@ When the SDK refuses a call, no request is sent and `requestId` is `null`.
 ## License
 
 MIT
+
+This SDK is MIT-licensed. The Xident Services it connects to, including the machine-learning model files served by verify.xident.io, are not covered by this licence; they are Xident's property and are governed by https://xident.io/terms.
