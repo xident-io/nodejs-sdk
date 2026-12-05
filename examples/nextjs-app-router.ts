@@ -21,8 +21,9 @@ import { Xident, AuthenticationError, RateLimitError, ValidationError } from '@x
 
 const xident = new Xident(process.env.XIDENT_SECRET_KEY!);
 
-// The age YOUR site requires: 12 to 25. Xident rounds it up to 12, 15, 18, 21
-// or 25 (19 is enforced as 21). A server setting: never read it from the
+// The age YOUR site requires: 12 to 25. Checked exactly on a document (19 stays 19); the camera
+// check starts from the next of 12, 15, 18, 21 or 25 at or above it.
+// A server setting: never read it from the
 // request, or the visitor could send 12. Use the same value in the callback.
 const REQUIRED_MIN_AGE = 18;
 

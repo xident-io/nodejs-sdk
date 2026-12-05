@@ -290,6 +290,33 @@ describe('SessionResult', () => {
     });
   });
 
+  describe('a session started at 19 (the API stores min_age exactly)', () => {
+    // Since 2026-11-16 the API stores min_age as sent and reports it as
+    // checks.age.gate, whatever completed the session. A gate of 19 proves
+    // 19 and nothing above it.
+    function gate19(): SessionResult {
+      const data = loadGolden();
+      data['checks'] = {
+        ...(data['checks'] as Record<string, unknown>),
+        age: { performed: true, passed: true, gate: 19 },
+      };
+      return SessionResult.fromObject(data);
+    }
+
+    it('proves 19 and every age below it', () => {
+      for (const age of [12, 18, 19]) expect(gate19().provesAge(age)).toBe(true);
+    });
+
+    it('does not prove 20 or 21', () => {
+      expect(gate19().provesAge(20)).toBe(false);
+      expect(gate19().provesAge(21)).toBe(false);
+    });
+
+    it('reports 19 as the minimum age proven', () => {
+      expect(gate19().ageBracket()).toBe(19);
+    });
+  });
+
   describe('ageBracket()', () => {
     it('should return the gate when the age check passed', () => {
       const result = SessionResult.fromObject({
