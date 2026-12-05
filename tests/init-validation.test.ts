@@ -112,6 +112,11 @@ describe('verification.init: min_age for an age verification', () => {
     ['18.5', 18.5],
     ['the string "18"', '18'],
     ['NaN', Number.NaN],
+    // Loosely equal to 0 but not 0: only undefined, null and the number 0
+    // are a missing age that goes to the API.
+    ['false', false],
+    ['the string "0"', '0'],
+    ['the empty string', ''],
   ])('refuses min_age %s', async (_label, minAge) => {
     await expectRefused(
       untyped({ callback_url: CALLBACK, user_id: 'u-1', min_age: minAge }),

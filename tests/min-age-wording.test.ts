@@ -7,8 +7,10 @@ import { join } from 'node:path';
  * 19"). It does not round it to a band, and checks.age.gate reports the
  * stored age. These checks keep the old rounding text out of what
  * developers read: the README, the library source and the examples.
- * Whitespace is collapsed first, so a phrase wrapped over two lines is still
- * found. CHANGELOG files are history and are not read.
+ * A leading comment marker (" * ", "//", "#") is removed from each line and
+ * whitespace is then collapsed, so a phrase wrapped over two lines, comment
+ * lines included, is still found. CHANGELOG files are history and are not
+ * read.
  * (projects plans/sdk-min-age-texts.md, section 6.0)
  */
 
@@ -40,7 +42,12 @@ const stale = [
   /\bthe band (the session|it was)\b/i,
 ];
 
-const flat = (text: string): string => text.replace(/\s+/g, ' ');
+const flat = (text: string): string =>
+  text
+    .split('\n')
+    .map((line) => line.replace(/^\s*(\*|#:?|\/\/)\s?/, ''))
+    .join('\n')
+    .replace(/\s+/g, ' ');
 
 describe('min_age wording matches the API (19 is checked at 19)', () => {
   it.each(files)('%s has no rounding text', (file) => {
@@ -58,6 +65,9 @@ describe('min_age wording matches the API (19 is checked at 19)', () => {
       'the band the session was checked against',
       'the API rounds it',
       '19 is enforced as\n band 21',
+      // Wrapped across comment lines: the " * " or "//" must not split it.
+      'so 19 is enforced\n   * as 21',
+      'the API rounds\n  // it',
       "the gate is the session's band",
     ]) {
       expect(stale.some((re) => re.test(flat(phrase))), phrase).toBe(true);
