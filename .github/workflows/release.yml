@@ -1,5 +1,28 @@
 name: Release
 
+# Publishes @xident/node to npm on a v* tag, with npm TRUSTED PUBLISHING:
+# npm checks the GitHub Actions identity of this workflow (OIDC) and hands the
+# publish job a token that lives a few minutes. No npm token is stored in
+# GitHub. Plan: plans/npm-trusted-publishing.md in xident-io/projects.
+#
+# One-time setup on npmjs.com, package @xident/node > Settings > Trusted
+# Publisher > GitHub Actions: owner `xident-io`, repository `nodejs-sdk`,
+# workflow `release.yml`, no environment, and tick "npm publish" (new
+# configurations allow only staged publishing unless it is ticked). A new
+# configuration expires unless it publishes within 2 days. Every field is
+# case-sensitive and npm only checks them at publish time.
+#
+# Two jobs, so that only the smallest possible job can publish:
+#   build    installs, tests, builds and packs the tarball. No id-token, so no
+#            install script, build step or test can mint a publish token.
+#   publish  has id-token: write. It installs nothing, restores no cache and
+#            checks out no code: it downloads the tarball and publishes it.
+#
+# Never give the publish job an npm token again. When the trusted-publishing
+# exchange fails, npm only logs it at verbose level and goes on with any token
+# it finds, so a stored token would hide a broken setup behind a green run.
+# tests/release-workflow.test.ts fails if a token comes back.
+
 on:
   push:
     tags:
@@ -9,8 +32,8 @@ permissions:
   contents: read
 
 jobs:
-  version-guard:
-    name: Version guard
+  build:
+    name: Version guard, test, build, pack
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -45,40 +68,112 @@ jobs:
       - name: Build
         run: npm run build
 
+      # The tarball that is published is the one built and tested here. The
+      # publish job never rebuilds it.
+      - name: Pack
+        run: |
+          mkdir -p tarballs
+          npm pack --pack-destination tarballs
+          ls -l tarballs
+
+      - name: Upload tarball
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-tarballs
+          path: tarballs/*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
   publish:
     name: Publish to npm
-    # Gated on version-guard so a tag that disagrees with package.json never
-    # reaches npm. An npm version is immutable — the recovery for a wrong
-    # publish is a version bump, not a fix, so the check must precede it.
-    needs: version-guard
+    # Gated on build so a tag that disagrees with package.json never reaches
+    # npm. An npm version is immutable: the recovery for a wrong publish is a
+    # version bump, not a fix, so the check must come first.
+    needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      # Publish order. One package here; the loop is the same as in the mcp
+      # repo, which publishes three.
+      PACKAGES: "@xident/node"
     steps:
-      - uses: actions/checkout@v4
+      - name: Download tarball
+        uses: actions/download-artifact@v4
+        with:
+          name: npm-tarballs
+          path: tarballs
 
+      # Node 24 ships npm 11, which can do trusted publishing (npm 11.5.1 or
+      # newer is required). Node 22 ships npm 10. No registry-url: without it
+      # setup-node writes no .npmrc and sets no placeholder token, so a failed
+      # exchange stops with ENEEDAUTH and the npm view calls below read
+      # anonymously.
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
-          cache: "npm"
-          registry-url: https://registry.npmjs.org
+          node-version: "24"
 
-      - name: Install dependencies
-        run: npm ci
+      - name: npm must be 11.5.1 or newer
+        run: |
+          v="$(npm --version)"
+          echo "npm $v"
+          node -e '
+            const [a, b, c] = process.argv[1].split(".").map((n) => parseInt(n, 10));
+            const ok = a > 11 || (a === 11 && (b > 5 || (b === 5 && c >= 1)));
+            if (!ok) { console.error(`npm ${process.argv[1]} is too old for trusted publishing; 11.5.1 or newer is required`); process.exit(1); }
+          ' "$v"
 
-      - name: Build
-        run: npm run build
-
-      # NPM_TOKEN must grant write on the @xident SCOPE, not on a list of
-      # packages. A granular token limited to "only select packages" cannot
-      # create a new one, and npm reports that as `404 Not Found - PUT` rather
-      # than 403 — it will not confirm whether a package exists. A classic
-      # Automation token also works and bypasses the account's auth-and-writes
-      # 2FA, which a classic Publish token does not.
-      #
-      # --access public because @xident/* is scoped, and scoped packages
-      # default to restricted. package.json also sets publishConfig.access, so
-      # this is belt and braces: whichever is dropped, the other still holds.
+      # A version already on npm is skipped, so a rerun after a partial
+      # failure finishes the rest instead of failing on what went up.
+      # `npm publish <tarball>` runs no lifecycle script from the package.
+      # Provenance is added automatically on this path (public repo, public
+      # package), so no --provenance flag.
       - name: Publish
-        run: npm publish --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          want="${GITHUB_REF_NAME#v}"
+          for name in $PACKAGES; do
+            base="${name#@}"
+            base="${base//\//-}"
+            shopt -s nullglob
+            files=(tarballs/"$base"-[0-9]*.tgz)
+            shopt -u nullglob
+            if [ "${#files[@]}" -ne 1 ]; then
+              echo "::error::expected exactly one tarball for $name, found ${#files[@]}"
+              exit 1
+            fi
+            tgz="${files[0]}"
+            got="$(tar -xzOf "$tgz" package/package.json | node -p 'const p = JSON.parse(require("fs").readFileSync(0, "utf8")); p.name + "@" + p.version')"
+            if [ "$got" != "$name@$want" ]; then
+              echo "::error::$tgz holds $got, expected $name@$want"
+              exit 1
+            fi
+            if [ "$(npm view "$name@$want" version 2>/dev/null || true)" = "$want" ]; then
+              echo "$name@$want is already on npm: skipped"
+              continue
+            fi
+            npm publish "./$tgz" --access public
+          done
+
+      # Proof that the trusted-publishing path was used: npm adds a
+      # provenance record only there. The registry can take a few seconds to
+      # show a new version, so each package gets up to 60 seconds.
+      - name: Every published version must carry provenance
+        run: |
+          set -euo pipefail
+          want="${GITHUB_REF_NAME#v}"
+          for name in $PACKAGES; do
+            found=""
+            for i in $(seq 1 12); do
+              found="$(npm view "$name@$want" dist.attestations.provenance.predicateType 2>/dev/null || true)"
+              if [ -n "$found" ]; then break; fi
+              sleep 5
+            done
+            if [ -z "$found" ]; then
+              echo "::error::$name@$want has no provenance record on npm after 60 seconds"
+              exit 1
+            fi
+            echo "$name@$want provenance: $found"
+          done
