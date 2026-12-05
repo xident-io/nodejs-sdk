@@ -12,9 +12,14 @@ export interface CheckResult {
 }
 
 /**
- * Adds {@link gate}: the age threshold being tested against (e.g. 18), not
- * the subject's actual age. `null` when the check was not performed or the
- * API omitted the threshold.
+ * Adds {@link gate}: the session's `min_age` as stored (12 to 25), whatever
+ * completed the session, not the subject's actual age. A session started at
+ * 19 reports 19, also when the camera checked it with the 21 model, so a
+ * backend that requires 21 refuses it. In Auto Mode the gate differs per
+ * country (the highest of the local rule for the visitor's country, the
+ * content category's default where there is none, the website's saved
+ * minimum age and the init `min_age`). `null` for an `id_verification`,
+ * which has no gate, and when the API omitted it.
  */
 export interface AgeGateCheckResult extends CheckResult {
   gate: number | null;
@@ -324,8 +329,10 @@ export class SessionResult {
   }
 
   /**
-   * The verified age bracket (12, 15, 18, 21, 25), or `null` when none was
-   * proven.
+   * The minimum age this result proves: `checks.age.gate` of a passed
+   * session, or `null` when none was proven. It is the session's `min_age`
+   * as stored, for example 19, so it is not always one of 12, 15, 18, 21 or
+   * 25. The name is historical.
    *
    * The gate when the age check passed, or when the session passed with a
    * gate: a returning user who reused their Xident ID (`verification_type`
@@ -345,13 +352,20 @@ export class SessionResult {
    *
    * Pass the age YOUR server requires (a constant or server config), never a
    * value from the browser. True exactly when `verified` is true, the result
-   * has an age gate (`checks.age.gate`, the band the session was checked
-   * against), and that gate is at least `minAge`. Because the API rounds an
-   * init `min_age` up to the band (19 is checked as 21), a session started
-   * with your own `min_age` satisfies `provesAge(min_age)` when it passes.
+   * has an age gate (`checks.age.gate`, the session's `min_age` as stored),
+   * and that gate is at least `minAge`. Because the gate is the `min_age`
+   * you sent, a session started with your own `min_age` satisfies
+   * `provesAge(min_age)` when it passes. A session started at 19 has gate
+   * 19, so `provesAge(21)` is false for it.
    *
-   * It does not read `checks.age.passed`: a returning user who reused their
-   * Xident ID (`verification_type` `xident_id`) passes with the gate but with
+   * In Auto Mode, pass the lowest age your backend itself accepts, or compare
+   * `checks.age.gate` with your own rule for the visitor's country. A higher
+   * value only refuses visitors the session passed; it never lets one
+   * through. Never pass 0.
+   *
+   * It does not read `checks.age.passed`, which is false on a Xident ID
+   * reuse and an EU wallet pass: a returning user who reused their Xident ID
+   * (`verification_type` `xident_id`) passes with the gate but with
    * `checks.age.performed` and `passed` false, because that session captured
    * no new evidence. The age was proven when the account was verified.
    *

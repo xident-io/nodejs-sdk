@@ -9,9 +9,11 @@ import { MockTransport } from './helpers/mock-transport';
 /**
  * From the age-gate release (plan `requirements-check-trusted-params.md`
  * version 4, api PRs #44 and #45), `POST /verify/v1/init` requires `user_id`,
- * accepts `min_age` 12 to 25 for an age verification (rounded up to the band
- * by the API), takes no `min_age` for an ID verification, and refuses
- * `id_verification` with `verification_mode: 'facial'`.
+ * accepts `min_age` 12 to 25 for an age verification (stored exactly by the
+ * API since 2026-11-16: 19 stays 19), takes no `min_age` for an ID
+ * verification, and refuses `id_verification` with
+ * `verification_mode: 'facial'`. An age verification with no `min_age` (or
+ * 0) is sent: only the API knows whether the website is in Auto Mode.
  *
  * The SDK checks the same rules before it sends anything, with the API's
  * codes and messages. Every refusal below asserts that no request left the
@@ -103,8 +105,6 @@ describe('verification.init: user_id is required', () => {
 
 describe('verification.init: min_age for an age verification', () => {
   it.each([
-    ['missing', undefined],
-    ['0', 0],
     ['11', 11],
     ['26', 26],
     ['99', 99],
@@ -126,14 +126,54 @@ describe('verification.init: min_age for an age verification', () => {
     );
   });
 
-  it('uses the API message', async () => {
+  it('uses the API message, word for word', async () => {
+    // The literal text of api models.MinAgeErrorMessage (min_age.go:37).
     const { client } = setup();
-    await expect(
-      client.verification.init({ callback_url: CALLBACK, user_id: 'u-1', min_age: 30 }),
-    ).rejects.toThrow(
-      'min_age must be between 12 and 25; it is rounded up to the next of 12, 15, 18, 21 or 25 ' +
-        '(19 is enforced as 21). An id_verification takes no min_age.',
+    const err = await client.verification.init({ callback_url: CALLBACK, user_id: 'u-1', min_age: 30 }).then(
+      () => null,
+      (e: unknown) => e,
     );
+    expect(err).toBeInstanceOf(ValidationError);
+    expect((err as ValidationError).message).toBe(
+      'min_age must be a whole number from 12 to 25. An id_verification takes no min_age.',
+    );
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['null', null],
+    ['0', 0],
+  ])('sends an age verification with min_age %s to the API, as given', async (label, minAge) => {
+    const params: Record<string, unknown> = { callback_url: CALLBACK, user_id: 'u-1' };
+    if (label !== 'missing') params['min_age'] = minAge;
+    const body = await sentBody(untyped(params));
+    expect(body).toEqual(params);
+  });
+
+  it('sends an explicit age_verification with no min_age to the API', async () => {
+    const body = await sentBody({ callback_url: CALLBACK, user_id: 'u-1', purpose: 'age_verification' });
+    expect(body).toEqual({ callback_url: CALLBACK, user_id: 'u-1', purpose: 'age_verification' });
+  });
+
+  it("passes on the API's refusal of a missing min_age (website not in Auto Mode)", async () => {
+    const mock = new MockTransport();
+    // The literal text of api models.MinAgeRequiredMessage (min_age.go:43).
+    const apiMessage =
+      'min_age is required for age_verification unless the website uses Auto Mode (a content category): ' +
+      'a whole number from 12 to 25';
+    mock.queueError(400, 'INVALID_MIN_AGE', apiMessage);
+    const client = new Xident('sk_test_abc', { transport: mock.fetch });
+    const err = await client.verification.init({ callback_url: CALLBACK, user_id: 'u-1' }).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(mock.requestCount).toBe(1);
+    expect(err).toBeInstanceOf(ValidationError);
+    const v = err as ValidationError;
+    expect(v.errorCode).toBe('INVALID_MIN_AGE');
+    expect(v.httpStatus).toBe(400);
+    expect(v.message).toBe(apiMessage);
+    expect(v.requestId).not.toBeNull();
   });
 
   it.each([12, 15, 18, 21, 25])('accepts the band %i', async (minAge) => {
@@ -141,7 +181,7 @@ describe('verification.init: min_age for an age verification', () => {
     expect(body.min_age).toBe(minAge);
   });
 
-  it('sends 19 as 19: the API rounds it up to 21, the SDK does not round', async () => {
+  it('sends 19 as 19: the API stores it as 19, and the SDK does not change it', async () => {
     const body = await sentBody({ callback_url: CALLBACK, user_id: 'u-1', min_age: 19 });
     expect(body.min_age).toBe(19);
   });
@@ -321,7 +361,9 @@ describe('verification.init: callback_url and purpose, in the API order', () => 
   it('reads an empty purpose as the default age verification, and sends it as given', async () => {
     const body = await sentBody(untyped({ callback_url: CALLBACK, user_id: 'u-1', min_age: 18, purpose: '' }));
     expect(body).toEqual({ callback_url: CALLBACK, user_id: 'u-1', min_age: 18, purpose: '' });
-    await expectRefused(untyped({ callback_url: CALLBACK, user_id: 'u-1', purpose: '' }), 'INVALID_MIN_AGE');
+    // With no min_age it is sent too: the API decides (Auto Mode).
+    const noAge = await sentBody(untyped({ callback_url: CALLBACK, user_id: 'u-1', purpose: '' }));
+    expect(noAge).toEqual({ callback_url: CALLBACK, user_id: 'u-1', purpose: '' });
   });
 
   it('refuses a callback_url or purpose that is not a string with INVALID_REQUEST', async () => {

@@ -27,8 +27,9 @@ const xident = new Xident(process.env['XIDENT_SECRET_KEY'] ?? 'sk_test_xxx');
 
 const APP_URL = process.env['APP_URL'] ?? 'https://your-site.com';
 
-// The age YOUR site requires: 12 to 25. Xident rounds it up to 12, 15, 18, 21
-// or 25 (19 is enforced as 21). It is a server setting: never take it from the
+// The age YOUR site requires: 12 to 25. Checked exactly on a document (19 stays 19); the camera
+// check starts from the next of 12, 15, 18, 21 or 25 at or above it.
+// It is a server setting: never take it from the
 // request, or the visitor could send 12.
 const REQUIRED_MIN_AGE = 18;
 

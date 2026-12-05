@@ -9,8 +9,9 @@ const xident = new Xident('sk_test_your_key_here', {
   // baseUrl: 'http://localhost:9000',  // uncomment for local development
 });
 
-// The age YOUR site requires, a server setting: 12 to 25, rounded up to the
-// band by Xident (19 is enforced as 21). Never take it from the browser.
+// The age YOUR site requires, a server setting: 12 to 25. Checked exactly on a document (19 stays 19); the camera
+// check starts from the next of 12, 15, 18, 21 or 25 at or above it.
+// Never take it from the browser.
 const REQUIRED_MIN_AGE = 18;
 
 // The signed-in user, from YOUR login session (hard-coded so this script runs).
@@ -51,7 +52,7 @@ async function main() {
   console.log('Result token:', result.token);
   console.log('Status:', result.status);
   console.log('Verified?', result.isVerified());
-  console.log('Age bracket:', result.ageBracket());
+  console.log('Minimum age proven:', result.ageBracket());
   console.log('Method:', result.method());
 
   // 3. Grant access only when the result belongs to the signed-in user AND
@@ -62,7 +63,7 @@ async function main() {
     result.externalUserId === SIGNED_IN_USER_ID &&
     result.provesAge(REQUIRED_MIN_AGE, { allowTest: ALLOW_TEST_RESULTS })
   ) {
-    console.log('User is age-verified! Age bracket:', result.ageBracket());
+    console.log('User is age-verified! Minimum age proven:', result.ageBracket());
   } else if (result.isVerified()) {
     console.log('Verified, but not for this user or not for this age (for example an ID-only result).');
   } else if (result.isFailed()) {

@@ -54,10 +54,19 @@ checks the same rules before it sends anything:
 
 - **`user_id` is required.** Your own identifier for the person being
   verified. It comes back on the callback and in the result.
-- **`min_age` is a whole number from 12 to 25** for an age verification, and
-  required there. Xident rounds it up to the next of 12, 15, 18, 21 or 25 and
-  enforces that band, so 19 is enforced as 21. Values that used to work, such
-  as 30 or 99, are now refused.
+- **`min_age` is a whole number from 12 to 25** for an age verification,
+  unless the website uses Auto Mode (a content category). Xident stores it
+  exactly: an ID document is checked at that age, and the camera check starts
+  from the next of 12, 15, 18, 21 or 25 at or above it; the strictness
+  setting and country rules can make it use an older model age. So 19 is
+  checked at 19 on a document and from 21 on the camera. In Auto Mode you may
+  leave it out: the session then uses the highest of three ages: the local
+  rule for the visitor's country (the content category's default where there
+  is none), the website's own saved minimum age, and a `min_age` you send, so
+  a `min_age` you send can only raise it. Without Auto Mode the API refuses a
+  missing `min_age` with `INVALID_MIN_AGE`. Xident recommends Auto Mode
+  without `min_age`. Values that used to work, such as 30 or 99, are now
+  refused.
 - **An `id_verification` takes no `min_age`** (leave it out, or send 0), and
   cannot use `verification_mode: 'facial'`: an ID verification always needs a
   document, and it always checks liveness and the face match.
@@ -73,8 +82,9 @@ checks the same rules before it sends anything:
 A refused call throws `ValidationError` with the API's code and status 400:
 `INVALID_REQUEST`, `MISSING_CALLBACK_URL`, `MISSING_USER_ID`, `INVALID_PURPOSE`,
 `INVALID_MIN_AGE` or `INVALID_VERIFICATION_MODE`, checked in the API's order. When the SDK refuses it, no
-request is sent and `requestId` is `null`. See [Error Handling](#error-handling)
-for every new code.
+request is sent and `requestId` is `null`. An age verification with no
+`min_age` (or 0) is sent to the API, which knows whether the website is in
+Auto Mode. See [Error Handling](#error-handling) for every new code.
 
 ## Quick Start
 
@@ -84,7 +94,7 @@ import { Xident } from '@xident/node';
 const xident = new Xident('sk_live_your_key_here');
 
 // Your own setting, on your server. Never take it from the browser.
-const REQUIRED_MIN_AGE = 18; // 12 to 25, rounded up to the band (19 is enforced as 21)
+const REQUIRED_MIN_AGE = 18; // 12 to 25. Checked exactly on a document (19 stays 19); the camera check starts from the next of 12, 15, 18, 21 or 25 at or above it.
 
 // 1. Create a verification session, then redirect the browser to init.verifyUrl
 const init = await xident.verification.init({
@@ -105,7 +115,7 @@ const result = await xident.verification.getResult(resultTokenFromQuery); // xtk
 // Grant access only when the result belongs to the signed-in user AND proves
 // your own required age. Never use the user_id or status from the query string.
 if (result.externalUserId === currentUser.id && result.provesAge(REQUIRED_MIN_AGE)) {
-  console.log('User verified! Age bracket:', result.ageBracket());
+  console.log('User verified! Minimum age proven:', result.ageBracket());
 }
 ```
 
@@ -138,7 +148,7 @@ your own code and login session, never from the request body.
 const init = await xident.verification.init({
   callback_url: 'https://your-site.com/verify/callback', // required, HTTPS (or http://localhost in dev)
   user_id: 'user_123',    // required: your own identifier for the person being verified
-  min_age: 18,            // required for age_verification: 12 to 25, rounded up to 12, 15, 18, 21 or 25
+  min_age: 18,            // age_verification: 12 to 25, stored exactly; may be left out in Auto Mode
   theme: 'system',        // "light" | "dark" | "system" (default "system")
   locale: 'de',           // widget language
   purpose: 'age_verification', // or "id_verification" (then no min_age)
@@ -157,7 +167,7 @@ The rules for these parameters:
 | Parameter | Rule |
 |---|---|
 | `user_id` | Required. Your own identifier for the person being verified. It comes back on the callback and in the result. Sent exactly as given. |
-| `min_age` | Required for `age_verification`: a whole number from 12 to 25. Xident rounds it up to the next of 12, 15, 18, 21 or 25 and enforces that band, so 19 is enforced as 21. An `id_verification` takes no `min_age`. |
+| `min_age` | For `age_verification`: a whole number from 12 to 25, unless the website uses Auto Mode (a content category). Xident stores it exactly: an ID document is checked at that age, and the camera check starts from the next of 12, 15, 18, 21 or 25 at or above it; the strictness setting and country rules can make it use an older model age. So 19 is checked at 19 on a document and from 21 on the camera. In Auto Mode you may leave it out: the session then uses the highest of three ages: the local rule for the visitor's country (the content category's default where there is none), the website's own saved minimum age, and a `min_age` you send, so a `min_age` you send can only raise it. Without Auto Mode the API refuses a missing `min_age` with `INVALID_MIN_AGE`. An `id_verification` takes no `min_age` (leave it out, or send 0). Xident recommends Auto Mode without `min_age`. |
 | `purpose` | `age_verification` (default) or `id_verification`. An ID verification always checks liveness, a document and a face match. |
 | `verification_mode` | `auto` (default), `document` or `facial`. `facial` cannot be combined with `purpose: 'id_verification'`, which always needs a document. |
 | `liveness_difficulty` | `easy` (default), `medium` or `hard`. Any other value is refused by the API. |
@@ -186,7 +196,13 @@ of truth. Grant access only when all of these hold:
   somebody else.
 - **It proves the age you require:** `result.provesAge(REQUIRED_MIN_AGE)`,
   with your own server-side setting. It is true when the result is verified
-  and its age gate (`checks.age.gate`) is at least that age. It is false for a
+  and its age gate (`checks.age.gate`) is at least that age. The gate is the
+  session's `min_age` as stored, whatever completed the session: a session
+  started at 19 reports 19, also when the camera checked it with the 21 model,
+  so a backend that requires 21 refuses it. In Auto Mode the gate differs per
+  country; pass the lowest age your backend itself accepts, or compare
+  `checks.age.gate` with your own rule for the visitor's country. Never pass
+  0. It is false for a
   failed session, for an ID verification (no age gate), and for a weaker
   result (an 18+ result when you now require 21). It does not need
   `checks.age.passed`: a returning user who reused their Xident ID passes
@@ -229,12 +245,12 @@ result.isPending()       // true if still in progress
 result.isTerminal()      // true if no more changes possible
 result.provesAge(18)     // verified AND not a test-key result AND checks.age.gate >= 18 (false for an id_verification, which has no gate)
 result.test              // true for a test-key result: it settled with no real check and proves nothing
-result.ageBracket()      // 12, 15, 18, 21, or 25 when that age was proven, else null (always null for an id_verification)
+result.ageBracket()      // the minimum age proven: checks.age.gate of a passed session (for example 19), else null (always null for an id_verification)
 result.method()          // "full" | "age_check" | "xident_id" | "eu_wallet" (or null)
 result.reason            // e.g. "age_below_threshold" (empty string on success)
 result.externalUserId    // the user_id you sent at init (or null)
 result.checks.liveness   // { performed, passed }
-result.checks.age        // { performed, passed, gate }: gate is the age band tested against, null for an id_verification
+result.checks.age        // { performed, passed, gate }: gate is the session's min_age as stored, null for an id_verification
 result.checks.document   // { performed, passed, documentType, country }
 result.checks.faceMatch  // { performed, passed }
 result.checks.dataMatch  // { performed, passed, fields } or null unless you sent `expected`
@@ -446,7 +462,7 @@ Error codes of `verification.init()`:
 | `MISSING_CALLBACK_URL` | `ValidationError` (400) | No `callback_url`. The SDK refuses it before sending. |
 | `MISSING_USER_ID` | `ValidationError` (400) | No `user_id`, or only spaces. The SDK refuses it before sending. |
 | `INVALID_PURPOSE` | `ValidationError` (400) | A `purpose` other than `age_verification` or `id_verification`. The SDK refuses it before sending, before it looks at `min_age`. |
-| `INVALID_MIN_AGE` | `ValidationError` (400) | An age verification without a whole `min_age` from 12 to 25, or an ID verification with a `min_age` other than 0. The SDK refuses it before sending. |
+| `INVALID_MIN_AGE` | `ValidationError` (400) | An age verification with a `min_age` that is set but is not a whole number from 12 to 25, or an ID verification with a `min_age` other than 0: the SDK refuses it before sending. An age verification with no `min_age` (or 0) on a website that is not in Auto Mode: the API refuses it. |
 | `INVALID_VERIFICATION_MODE` | `ValidationError` (400) | `purpose: 'id_verification'` with `verification_mode: 'facial'`. The SDK refuses it before sending. |
 | `INVALID_LIVENESS_DIFFICULTY` | `ValidationError` (400) | A `liveness_difficulty` other than `easy`, `medium` or `hard`. |
 | `INVALID_USER_ID` | `ValidationError` (400) | A `user_id` that starts like a Xident key or token. |

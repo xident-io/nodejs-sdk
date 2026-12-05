@@ -33,13 +33,25 @@ export interface InitParams {
    */
   user_id: string;
   /**
-   * Required for `age_verification`: a whole number from 12 to 25. Xident
-   * rounds it up to the next of 12, 15, 18, 21 or 25 and enforces that band,
-   * so 19 is enforced as 21. The SDK sends the value as given; the API does
-   * the rounding.
+   * For `age_verification`: a whole number from 12 to 25, unless the website
+   * uses Auto Mode (a content category). Xident stores it exactly: an ID
+   * document is checked at that age, and the camera check starts from the
+   * next of 12, 15, 18, 21 or 25 at or above it; the strictness setting and
+   * country rules can make it use an older model age. So 19 is checked at 19
+   * on a document and from 21 on the camera. The SDK sends the value as given.
+   *
+   * In Auto Mode you may leave it out: the session then uses the highest of
+   * three ages: the local rule for the visitor's country (the content
+   * category's default where there is none), the website's own saved minimum
+   * age, and a `min_age` you send, so a `min_age` you send can only raise it.
+   * Without Auto Mode the API refuses a missing `min_age` with
+   * `INVALID_MIN_AGE`. A missing `min_age` (or 0) is sent to the API, which
+   * knows whether the website is in Auto Mode. Xident recommends Auto Mode
+   * without `min_age`.
    *
    * An `id_verification` takes no `min_age`: leave it out, or send 0.
-   * Anything else is refused with `INVALID_MIN_AGE` before any request is sent.
+   * Any other value is refused with `INVALID_MIN_AGE` before any request is
+   * sent.
    */
   min_age?: number;
   /** URL to redirect the user to on success. */
@@ -120,8 +132,7 @@ const INVALID_PURPOSE_MESSAGE = "purpose must be 'age_verification' or 'id_verif
 const MISSING_USER_ID_MESSAGE =
   'user_id is required: pass your own identifier for the person being verified';
 const INVALID_MIN_AGE_MESSAGE =
-  'min_age must be between 12 and 25; it is rounded up to the next of 12, 15, 18, 21 or 25 ' +
-  '(19 is enforced as 21). An id_verification takes no min_age.';
+  'min_age must be a whole number from 12 to 25. An id_verification takes no min_age.';
 const FACIAL_ID_MESSAGE =
   'verification_mode facial cannot be combined with purpose id_verification, which always requires a document';
 
@@ -141,6 +152,11 @@ function isWrongType(value: unknown): boolean {
  * gets the error without a network round trip. The API applies the same
  * rules, in the same order (callback_url, user_id, purpose, min_age,
  * verification_mode); this only reports them earlier.
+ *
+ * One rule is left to the API: an age verification with no `min_age` (or 0)
+ * is sent as it is. A website in Auto Mode may leave the age out, and only
+ * the API knows whether the website is in Auto Mode. A website that is not
+ * gets 400 `INVALID_MIN_AGE` from the API itself.
  */
 function validateInitParams(params: InitParams): void {
   // Plain JavaScript callers (or a request body passed straight through) are
@@ -176,7 +192,11 @@ function validateInitParams(params: InitParams): void {
     return;
   }
 
-  // Every other purpose left here is an age verification.
+  // Every other purpose left here is an age verification. A missing age (or
+  // 0, which the API reads the same way) goes to the API: see above.
+  if (minAge === undefined || minAge === null || minAge === 0) {
+    return;
+  }
   if (
     typeof minAge !== 'number' ||
     !Number.isInteger(minAge) ||
@@ -207,10 +227,13 @@ export class Verification {
    *   the API's code: `INVALID_REQUEST` (`callback_url`, `user_id` or
    *   `purpose` not a string), `MISSING_CALLBACK_URL`, `MISSING_USER_ID` (no
    *   `user_id`), `INVALID_PURPOSE` (not `age_verification` or
-   *   `id_verification`), `INVALID_MIN_AGE` (an age
-   *   verification without a whole `min_age` from 12 to 25, or an ID
-   *   verification with a `min_age` other than 0) or
-   *   `INVALID_VERIFICATION_MODE` (`id_verification` with `facial`).
+   *   `id_verification`), `INVALID_MIN_AGE` (an age verification with a
+   *   `min_age` that is set but is not a whole number from 12 to 25, or an
+   *   ID verification with a `min_age` other than 0) or
+   *   `INVALID_VERIFICATION_MODE` (`id_verification` with `facial`). An age
+   *   verification with no `min_age` (or 0) is sent: the API answers it with
+   *   400 `INVALID_MIN_AGE`, also a {@link ValidationError}, unless the
+   *   website uses Auto Mode.
    */
   async init(params: InitParams): Promise<InitResult> {
     validateInitParams(params);
