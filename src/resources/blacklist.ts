@@ -60,7 +60,8 @@ export interface BlacklistRemoveResult {
 }
 
 /**
- * Blacklist resource — your tenant's face deny list.
+ * Blacklist resource — your website's face deny list (the website of your
+ * secret key).
  *
  * A blacklisted face fails any future verification with reason
  * `blacklist_match`. Entries are added by SESSION or IMAGE only — embeddings

@@ -64,7 +64,7 @@ export class Xident {
     return (this._face2fa ??= new Face2FA(this._http));
   }
 
-  /** Blacklist resource — manage your tenant's face deny list. */
+  /** Blacklist resource — manage your website's face deny list. */
   get blacklist(): Blacklist {
     return (this._blacklist ??= new Blacklist(this._http));
   }
