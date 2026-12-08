@@ -354,8 +354,10 @@ Standalone face-based second factor for your users. Both mutating calls are
 never confidence scores or biometric data.
 
 Your users are per website: a secret key registers, verifies, reads and
-deletes only the users of its own website (project). Agent keys cannot use
-face 2FA: the API answers them with a 403.
+deletes only the users of its own website (project). Agent credentials (`ak_`,
+`xat_`) cannot use face 2FA: verify and the user lookup answer
+`403 AGENT_KEY_CANNOT_USE_FACE_2FA`, register and delete answer
+`403 AGENT_KEY_FORBIDDEN`, and the status of a challenge answers `404`.
 
 ```typescript
 // 1. Enroll a face for one of your users (free of charge)
@@ -398,7 +400,8 @@ Your website's face deny list. Each entry belongs to one website (project):
 the website of the session it came from, or of the key that added the image.
 A blacklisted face fails any future verification on that website with reason
 `blacklist_match`. `list()` and `remove()` see only your own website's
-entries. Entries are added by **session**
+entries. An agent credential (`ak_`, `xat_`) gets `403 AGENT_KEY_FORBIDDEN`
+on every blacklist call, `list()` included. Entries are added by **session**
 or **image** only; embeddings are derived server-side and never leave the
 server. Additions are async — the entry appears in `list()` once processed.
 
