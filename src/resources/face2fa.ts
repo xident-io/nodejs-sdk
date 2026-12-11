@@ -86,7 +86,8 @@ export class Face2FA {
   /**
    * Check whether a user has a 2FA face enrolled.
    *
-   * Queries your own opaque user namespace only (tenant-scoped) — use it to
+   * Queries your own opaque user namespace only (scoped to the website of
+   * your secret key) — use it to
    * decide whether to offer face 2FA at login.
    */
   async getUser(userId: string): Promise<Face2FAEnrollment> {

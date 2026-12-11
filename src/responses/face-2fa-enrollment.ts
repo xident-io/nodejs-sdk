@@ -3,7 +3,7 @@
  * `GET /verify/v1/2fa/users/{user_id}`.
  *
  * Reports whether one of YOUR users (your own opaque user namespace,
- * tenant-scoped) has an active face enrollment.
+ * scoped to the website of your secret key) has an active face enrollment.
  */
 export class Face2FAEnrollment {
   /** Whether the user has an active face enrollment. */
