@@ -30,8 +30,19 @@ import { SessionResult } from '../src/responses/session-result';
  * exactly the pair of edits that was missed in August.
  */
 
-const GOLDEN = path.join(__dirname, 'testdata', 'tenant_result_v1.golden.json');
-const golden = JSON.parse(fs.readFileSync(GOLDEN, 'utf8')) as Record<string, unknown>;
+const load = (name: string): Record<string, unknown> =>
+  JSON.parse(fs.readFileSync(path.join(__dirname, 'testdata', name), 'utf8')) as Record<
+    string,
+    unknown
+  >;
+const golden = load('tenant_result_v1.golden.json');
+
+/**
+ * Every fixture whose top-level keys the round trip must cover. The base
+ * golden never holds website_public_key, so a result type that forgot that
+ * property would pass on it alone.
+ */
+const ROUND_TRIP_FIXTURES = ['tenant_result_v1.golden.json', 'tenant_result_v1_website.golden.json'];
 
 /** wire key -> property path on SessionResult. */
 const WIRE_TO_PROP: Record<string, string> = {
@@ -42,6 +53,7 @@ const WIRE_TO_PROP: Record<string, string> = {
   verification_type: 'verificationType',
   ip_country: 'ipCountry',
   external_user_id: 'externalUserId',
+  website_public_key: 'websitePublicKey',
   checks: 'checks',
   risk: 'risk',
   created_at: 'createdAt',
@@ -60,12 +72,13 @@ const CHECK_WIRE_TO_PROP: Record<string, string> = {
 };
 
 describe('golden fixture round trip', () => {
-  it('has a property for every top-level wire key', () => {
-    const result = SessionResult.fromObject(golden) as unknown as Record<string, unknown>;
+  it.each(ROUND_TRIP_FIXTURES)('has a property for every top-level wire key of %s', (name) => {
+    const fixture = load(name);
+    const result = SessionResult.fromObject(fixture) as unknown as Record<string, unknown>;
     const unmapped: string[] = [];
     const undefinedProps: string[] = [];
 
-    for (const wireKey of Object.keys(golden)) {
+    for (const wireKey of Object.keys(fixture)) {
       const prop = WIRE_TO_PROP[wireKey];
       if (prop === undefined) {
         unmapped.push(wireKey);

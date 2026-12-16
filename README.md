@@ -194,6 +194,12 @@ of truth. Grant access only when all of these hold:
   the user id your server sent at init, taken from your own login session. A
   result token copied from somebody else's callback is a real success, for
   somebody else.
+- **It is for your website:** when `result.websitePublicKey` is not null, it
+  equals your own public key (`pk_live_...` or `pk_test_...`; for a session
+  started with an agent OAuth token, the `akp_...` key of its grant). It is
+  null on a webhook delivery first queued before the API added the field, and
+  on that delivery's retries and resends. Null never means another website:
+  then rely on the key or webhook secret you used.
 - **It proves the age you require:** `result.provesAge(REQUIRED_MIN_AGE)`,
   with your own server-side setting. It is true when the result is verified
   and its age gate (`checks.age.gate`) is at least that age. The gate is the
@@ -249,6 +255,7 @@ result.ageBracket()      // the minimum age proven: checks.age.gate of a passed 
 result.method()          // "full" | "age_check" | "xident_id" | "eu_wallet" (or null)
 result.reason            // e.g. "age_below_threshold" (empty string on success)
 result.externalUserId    // the user_id you sent at init (or null)
+result.websitePublicKey  // the public key of the website that started the session (pk_live_... / pk_test_..., or akp_... for agent OAuth), or null when absent
 result.checks.liveness   // { performed, passed }
 result.checks.age        // { performed, passed, gate }: gate is the session's min_age as stored, null for an id_verification
 result.checks.document   // { performed, passed, documentType, country }
