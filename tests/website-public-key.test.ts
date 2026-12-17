@@ -21,4 +21,13 @@ describe('websitePublicKey', () => {
     const result = SessionResult.fromObject(load('tenant_result_v1_website.golden.json'));
     expect(result.websitePublicKey).toBe('pk_live_golden0001');
   });
+
+  // An empty string the API sent stays an empty string: only an absent key
+  // becomes null. `||` instead of `??` would turn "" into null and make a
+  // present (if empty) value look absent.
+  it('keeps an empty string as an empty string, not null', () => {
+    const data = { ...load('tenant_result_v1_website.golden.json'), website_public_key: '' };
+    const result = SessionResult.fromObject(data);
+    expect(result.websitePublicKey).toBe('');
+  });
 });

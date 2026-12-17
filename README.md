@@ -95,6 +95,7 @@ const xident = new Xident('sk_live_your_key_here');
 
 // Your own setting, on your server. Never take it from the browser.
 const REQUIRED_MIN_AGE = 18; // 12 to 25. Checked exactly on a document (19 stays 19); the camera check starts from the next of 12, 15, 18, 21 or 25 at or above it.
+const OUR_PUBLIC_KEY = 'pk_live_your_public_key'; // YOUR website's public key (pk_live_... or pk_test_...)
 
 // 1. Create a verification session, then redirect the browser to init.verifyUrl
 const init = await xident.verification.init({
@@ -113,8 +114,11 @@ console.log('Redirect user to:', init.verifyUrl);
 const result = await xident.verification.getResult(resultTokenFromQuery); // xtk_...
 
 // Grant access only when the result belongs to the signed-in user AND proves
-// your own required age. Never use the user_id or status from the query string.
-if (result.externalUserId === currentUser.id && result.provesAge(REQUIRED_MIN_AGE)) {
+// your own required age AND, when it names a website, names yours (null is an
+// old webhook delivery, never another website). Never use the user_id or
+// status from the query string.
+const forThisWebsite = result.websitePublicKey === null || result.websitePublicKey === OUR_PUBLIC_KEY;
+if (result.externalUserId === currentUser.id && result.provesAge(REQUIRED_MIN_AGE) && forThisWebsite) {
   console.log('User verified! Minimum age proven:', result.ageBracket());
 }
 ```
@@ -195,11 +199,19 @@ of truth. Grant access only when all of these hold:
   result token copied from somebody else's callback is a real success, for
   somebody else.
 - **It is for your website:** when `result.websitePublicKey` is not null, it
-  equals your own public key (`pk_live_...` or `pk_test_...`; for a session
-  started with an agent OAuth token, the `akp_...` key of its grant). It is
-  null on a webhook delivery first queued before the API added the field, and
-  on that delivery's retries and resends. Null never means another website:
-  then rely on the key or webhook secret you used.
+  equals your own public key (`pk_live_...` or `pk_test_...`). It is null on
+  a webhook delivery first queued before the API added the field, and on that
+  delivery's retries and resends. Null never means another website: then rely
+  on the key or webhook secret you used.
+  For a session started with an agent OAuth access token (`xat_...`), the
+  value is the `akp_...` public key of the key that the token's grant
+  created. It never equals a website's `pk_` key, nor the key of another
+  grant (a new consent creates a new grant with a new `akp_` key). A result
+  read with an `xat_` token finds only sessions of the token's own grant (any
+  other session answers 404), so such a result always carries that grant's
+  key. To compare it, the agent can read the same key in the `api_key` field
+  of `GET /verify/v1/init/{token}` for the init token it received, until that
+  token expires 10 minutes after the init.
 - **It proves the age you require:** `result.provesAge(REQUIRED_MIN_AGE)`,
   with your own server-side setting. It is true when the result is verified
   and its age gate (`checks.age.gate`) is at least that age. The gate is the
@@ -220,6 +232,7 @@ of truth. Grant access only when all of these hold:
 ```typescript
 // Express: GET route registered at your callback_url
 const REQUIRED_MIN_AGE = 18; // your own setting, the same value you send at init
+const OUR_PUBLIC_KEY = 'pk_live_your_public_key'; // your own website's public key
 
 app.get('/verify/callback', async (req, res) => {
   const userId = req.user?.id; // from YOUR login session, never from req.query
@@ -227,7 +240,8 @@ app.get('/verify/callback', async (req, res) => {
   if (req.query.status === 'canceled') return res.redirect('/verify/canceled');
 
   const result = await xident.verification.getResult(String(req.query.token)); // xtk_...
-  if (result.externalUserId === userId && result.provesAge(REQUIRED_MIN_AGE)) {
+  const forThisWebsite = result.websitePublicKey === null || result.websitePublicKey === OUR_PUBLIC_KEY;
+  if (result.externalUserId === userId && result.provesAge(REQUIRED_MIN_AGE) && forThisWebsite) {
     // mark userId as age-verified in your database
     return res.redirect('/verified');
   }
@@ -323,9 +337,10 @@ app.post('/webhooks/xident', express.raw({ type: 'application/json' }), (req, re
     switch (event.type) {
       case 'session.success': {
         // The webhook is signed, so its data can be trusted. Still check the
-        // user and the age, as on the callback.
+        // user, the age and the website, as on the callback.
         const result = SessionResult.fromObject(event.data);
-        if (result.externalUserId && result.provesAge(REQUIRED_MIN_AGE)) {
+        const forThisWebsite = result.websitePublicKey === null || result.websitePublicKey === OUR_PUBLIC_KEY;
+        if (result.externalUserId && result.provesAge(REQUIRED_MIN_AGE) && forThisWebsite) {
           // mark result.externalUserId as age-verified
         }
         break;
