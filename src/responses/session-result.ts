@@ -246,6 +246,18 @@ export class SessionResult {
   readonly ipCountry: string | null;
   /** Your internal user ID, if you supplied one to `init()`. */
   readonly externalUserId: string | null;
+  /**
+   * The public key of the website (project) that started the session:
+   * `pk_live_...` or `pk_test_...`, or the `akp_...` key of the grant for a
+   * session started with an agent OAuth token. When it is not null, check
+   * that it equals your own public key.
+   *
+   * `null` when the API did not send it: on a webhook delivery first queued
+   * before the API added the field, and on that delivery's retries and
+   * resends. `null` never means another website: then rely on the key or
+   * webhook secret you used.
+   */
+  readonly websitePublicKey: string | null;
   /** The pass/fail summary of the six checks a session can run. */
   readonly checks: ResultChecks;
   /**
@@ -274,6 +286,7 @@ export class SessionResult {
     verificationType: string | null;
     ipCountry: string | null;
     externalUserId: string | null;
+    websitePublicKey: string | null;
     checks: ResultChecks;
     risk: Risk | null;
     createdAt: string;
@@ -288,6 +301,7 @@ export class SessionResult {
     this.verificationType = data.verificationType;
     this.ipCountry = data.ipCountry;
     this.externalUserId = data.externalUserId;
+    this.websitePublicKey = data.websitePublicKey;
     this.checks = data.checks;
     this.risk = data.risk;
     this.createdAt = data.createdAt;
@@ -411,6 +425,7 @@ export class SessionResult {
       verificationType: (data['verification_type'] as string) ?? null,
       ipCountry: (data['ip_country'] as string) ?? null,
       externalUserId: (data['external_user_id'] as string) ?? null,
+      websitePublicKey: (data['website_public_key'] as string) ?? null,
       checks: parseChecks(data['checks']),
       risk: parseRisk(data['risk']),
       createdAt: String(data['created_at'] ?? ''),
