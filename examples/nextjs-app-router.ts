@@ -102,8 +102,8 @@ export async function POST(req: NextRequest) {
  *   const status = params.get('status');
  *   const token = params.get('token');   // xtk_ result token (NOT init.token)
  *
- *   if (status === 'canceled' || !token) {
- *     return NextResponse.redirect(`${base}/verify/canceled`);
+ *   if (!token) {
+ *     return NextResponse.redirect(`${base}/verify/canceled`); // no check was started
  *   }
  *
  *   const result = await xident.verification.getResult(token);
@@ -114,7 +114,9 @@ export async function POST(req: NextRequest) {
  *     // mark `userId` age-verified in your database
  *     return NextResponse.redirect(`${base}/verified`);
  *   }
- *   return NextResponse.redirect(`${base}/failed`);
+ *   // The status only picks the page. The result is read on "canceled" too: a
+ *   // reviewer may have passed the document after the person left.
+ *   return NextResponse.redirect(`${base}${status === 'canceled' ? '/verify/canceled' : '/failed'}`);
  * }
  */
 
