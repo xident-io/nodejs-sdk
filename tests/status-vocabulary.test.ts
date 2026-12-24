@@ -88,7 +88,8 @@ describe('status vocabulary', () => {
   });
 
   /**
-   * Every word that the API can send, and what the two helpers say to it. The
+   * Every word that this package knows, and what the two helpers say to it. The
+   * API sends all of them but `claimed`, which it reports as `success`. The
    * four words of the review came later: until then they all read as
    * `pending`, so a site could not tell "a person is checking the document"
    * from "the visitor is not done yet", and waited for ever on a session that

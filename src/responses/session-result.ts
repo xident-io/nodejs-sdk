@@ -343,7 +343,10 @@ export class SessionResult {
     );
   }
 
-  /** Session has reached a terminal state (no more changes possible). */
+  /**
+   * The session has ended. A `failed` one can still change, for example to
+   * `retaken` when the person tries again on the page.
+   */
   isTerminal(): boolean {
     return isTerminalStatus(this.status);
   }

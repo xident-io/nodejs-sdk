@@ -115,10 +115,15 @@ export async function POST(req: NextRequest) {
  *     // mark `userId` age-verified in your database
  *     return NextResponse.redirect(`${base}/verified`);
  *   }
- *   // A person still checks the document. Do not start a new check: the
- *   // decision comes to this same token, and as a webhook.
+ *   // A person still checks the document. Do not start a new verification: the
+ *   // decision comes as the webhook review.approved or review.rejected.
  *   if (result.status === SessionStatus.PendingTenantReview) {
  *     return NextResponse.redirect(`${base}/verify/under-review`);
+ *   }
+ *   // The reviewer asked for new photos. That is not a refusal: let the person
+ *   // start a new verification.
+ *   if (result.status === SessionStatus.AwaitingRetake) {
+ *     return NextResponse.redirect(`${base}/verify/again`);
  *   }
  *   // The status only picks the page. The result is read on "canceled" too: a
  *   // reviewer may have passed the document after the person left.
@@ -145,7 +150,8 @@ export async function POST(req: NextRequest) {
  *     );
  *
  *     switch (event.type) {
- *       case 'session.success': {
+ *       case 'session.success':
+ *       case 'review.approved': { // a reviewer's pass: no session.success follows
  *         // Signed by Xident, so its data can be trusted. Check the age
  *         // anyway: a success for an ID verification proves no age.
  *         const result = SessionResult.fromObject(event.data);
@@ -156,6 +162,13 @@ export async function POST(req: NextRequest) {
  *       }
  *       case 'session.failed':
  *         // Handle failure
+ *         break;
+ *       case 'review.rejected':
+ *         if (event.data['status'] === 'awaiting_retake') {
+ *           // New photos needed, not a refusal: let the person verify again
+ *         } else {
+ *           // Refused by the reviewer: handle it like session.failed
+ *         }
  *         break;
  *     }
  *

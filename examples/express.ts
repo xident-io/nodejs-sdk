@@ -109,10 +109,15 @@ app.get('/verify/callback', async (req, res) => {
       console.log('Verified user:', userId, 'bracket:', result.ageBracket());
       return res.redirect('/verified');
     }
-    // A person still checks the document. Do not start a new check: the
-    // decision comes to this same token, and as a webhook.
+    // A person still checks the document. Do not start a new verification: the
+    // decision comes as the webhook review.approved or review.rejected.
     if (result.status === SessionStatus.PendingTenantReview) {
       return res.redirect('/verify/under-review');
+    }
+    // The reviewer asked for new photos. That is not a refusal: let the person
+    // start a new verification.
+    if (result.status === SessionStatus.AwaitingRetake) {
+      return res.redirect('/verify/again');
     }
     // The status only picks the page. The result is read on "canceled" too: a
     // reviewer may have passed the document after the person left.
@@ -140,7 +145,8 @@ app.post('/webhooks/xident', express.raw({ type: 'application/json' }), (req, re
     const event = xident.webhooks.constructEvent(req.body.toString(), signature, secret);
 
     switch (event.type) {
-      case 'session.success': {
+      case 'session.success':
+      case 'review.approved': { // a reviewer's pass: no session.success follows
         // Signed by Xident, so its data can be trusted. Check the age anyway:
         // a success for an ID verification proves no age.
         const result = SessionResult.fromObject(event.data);
@@ -151,6 +157,13 @@ app.post('/webhooks/xident', express.raw({ type: 'application/json' }), (req, re
       }
       case 'session.failed':
         console.log('Verification failed:', event.data['token']);
+        break;
+      case 'review.rejected':
+        if (event.data['status'] === 'awaiting_retake') {
+          console.log('New photos needed, not a refusal:', event.data['external_user_id']);
+        } else {
+          console.log('Refused by a reviewer:', event.data['external_user_id']);
+        }
         break;
       case 'session.expired':
         console.log('Session expired:', event.data['token']);

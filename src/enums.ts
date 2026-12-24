@@ -2,13 +2,12 @@
  * Verification session states, as returned by
  * `GET /verify/v1/result/{token}` in the `status` field.
  *
- * The API uses ONE vocabulary for the outcome across every surface — the
- * result endpoint, the webhook payload and the browser callback's `?status=`
- * query parameter all use these same words. Earlier versions of this SDK
- * documented a spelling difference between the callback and the result
- * endpoint; that is no longer true.
+ * The result endpoint and the webhooks use these words. The `?status=` of the
+ * browser callback has only three of them: `success`, `failed` and `canceled`.
+ * It can say `canceled` while the result says `pending_tenant_review`: the
+ * visitor left while a person still checks the document.
  *
- * The callback value is still only a hint — it arrives as an unsigned browser
+ * The callback value is only a hint: it arrives as an unsigned browser
  * redirect, so always call `getResult()` and read the authoritative status.
  */
 export const SessionStatus = {
@@ -39,27 +38,34 @@ export const SessionStatus = {
 
   Failed: 'failed',
   Canceled: 'canceled',
+
+  /**
+   * The API never sends this word: it reports such a session as `success`. It
+   * stays here so that older code still compiles.
+   */
   Claimed: 'claimed',
 
-  /** The session ran out of time before it finished. Terminal. */
+  /** The time ran out: the visitor did not finish, or nobody decided the review. Terminal. */
   Expired: 'expired',
 
   /**
-   * A document waits for a person's review. Not terminal: the decision turns
-   * it into `Success` or `Failed`, or into `AwaitingRetake`. Show the visitor
-   * "under review", and do not start a new session.
+   * A document waits for a person's review. Not terminal. Show the visitor
+   * "under review", and do not start a new verification: the decision comes as
+   * the webhook `review.approved` or `review.rejected`.
    */
   PendingTenantReview: 'pending_tenant_review',
 
   /**
-   * The reviewer asked the person to try again. Not terminal: a new session
-   * (the retake) is created, and this one becomes `Retaken`.
+   * The reviewer asked for new photos. Not terminal, and not a refusal. Xident
+   * starts nothing by itself: a person who still has the page open can take the
+   * photos there. If the person has left the page, start a new verification.
    */
   AwaitingRetake: 'awaiting_retake',
 
   /**
-   * A retake replaced this session. Terminal: read the result of the new
-   * session instead.
+   * The person tried again on the page, and a new session replaced this one.
+   * Terminal, and not a refusal. The new token comes with the next callback or
+   * webhook: match it by the external user id.
    */
   Retaken: 'retaken',
 } as const;
@@ -88,7 +94,7 @@ export function normalizeStatus(raw: string): SessionStatus | null {
     : null;
 }
 
-/** Terminal states where no further changes are possible. */
+/** The states of a session that has ended. */
 const TERMINAL_STATUSES: ReadonlySet<SessionStatus> = new Set([
   SessionStatus.Success,
   SessionStatus.Failed,
@@ -98,7 +104,10 @@ const TERMINAL_STATUSES: ReadonlySet<SessionStatus> = new Set([
   SessionStatus.Retaken,
 ]);
 
-/** Check if a status is terminal (no more changes possible). */
+/**
+ * Whether the session has ended. A `failed` one can still change, for example to
+ * `retaken` when the person tries again on the page.
+ */
 export function isTerminalStatus(status: SessionStatus): boolean {
   return TERMINAL_STATUSES.has(status);
 }

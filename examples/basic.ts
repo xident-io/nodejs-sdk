@@ -70,14 +70,16 @@ async function main() {
   } else if (result.isFailed()) {
     console.log('Verification failed.');
   } else if (result.status === SessionStatus.PendingTenantReview) {
-    console.log('A person still checks the document. The decision comes to this same token.');
+    console.log('A person still checks the document. The decision comes as a webhook: review.approved or review.rejected.');
+  } else if (result.status === SessionStatus.AwaitingRetake) {
+    console.log('The reviewer asked for new photos. That is not a refusal: start a new verification.');
   } else if (result.isPending()) {
     console.log('Still waiting for user to complete verification.');
   }
 
-  // 4. Check if terminal (no more changes expected)
+  // 4. Check if the session has ended
   if (result.isTerminal()) {
-    console.log('Session is in a final state.');
+    console.log('This session has ended.');
   }
 }
 
