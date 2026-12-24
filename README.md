@@ -382,7 +382,8 @@ Verify webhook signatures using HMAC-SHA256 with constant-time comparison.
 ```typescript
 import { SessionResult } from '@xident/node';
 
-// Express.js example — use raw body!
+// Express.js example: use the raw body. Never put app.use(express.json()) before
+// this route: it reads the body first, and every signature check fails.
 app.post('/webhooks/xident', express.raw({ type: 'application/json' }), (req, res) => {
   try {
     const event = xident.webhooks.constructEvent(

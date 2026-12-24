@@ -127,49 +127,53 @@ fastify.get<{
 
 // ---------------------------------------------------------------------------
 // OPTIONAL: Webhook — a separate server-to-server notification channel.
-// This is NOT the browser callback above. Use raw body for signature checks.
+// This is NOT the browser callback above. The signature covers the exact bytes
+// that Xident sent, so this route must get the body as text:
+// JSON.stringify(request.body) can differ from it, for example at an "&".
+// register() keeps the parser to this route. The others still get parsed JSON.
 // ---------------------------------------------------------------------------
-fastify.post('/webhooks/xident', {
-  config: { rawBody: true },
-}, async (request, reply) => {
-  const signature = request.headers['x-xident-signature'] as string;
-  const secret = process.env['XIDENT_WEBHOOK_SECRET'] ?? '';
-  const rawBody = typeof request.body === 'string'
-    ? request.body
-    : JSON.stringify(request.body);
+fastify.register(async (webhooks) => {
+  webhooks.addContentTypeParser('application/json', { parseAs: 'string' }, (_request, body, done) => {
+    done(null, body);
+  });
 
-  try {
-    const event = xident.webhooks.constructEvent(rawBody, signature, secret);
+  webhooks.post('/webhooks/xident', async (request, reply) => {
+    const signature = request.headers['x-xident-signature'] as string;
+    const secret = process.env['XIDENT_WEBHOOK_SECRET'] ?? '';
 
-    fastify.log.info({ type: event.type, data: event.data }, 'Webhook received');
+    try {
+      const event = xident.webhooks.constructEvent(request.body as string, signature, secret);
 
-    switch (event.type) {
-      case 'session.success':
-      case 'review.approved': { // a reviewer's pass: no session.success follows
-        // Signed by Xident, so its data can be trusted. Check the age anyway:
-        // a success for an ID verification proves no age.
-        const result = SessionResult.fromObject(event.data);
-        if (result.externalUserId && result.provesAge(REQUIRED_MIN_AGE)) {
-          // mark result.externalUserId as age-verified
+      fastify.log.info({ type: event.type, data: event.data }, 'Webhook received');
+
+      switch (event.type) {
+        case 'session.success':
+        case 'review.approved': { // a reviewer's pass: no session.success follows
+          // Signed by Xident, so its data can be trusted. Check the age anyway:
+          // a success for an ID verification proves no age.
+          const result = SessionResult.fromObject(event.data);
+          if (result.externalUserId && result.provesAge(REQUIRED_MIN_AGE)) {
+            // mark result.externalUserId as age-verified
+          }
+          break;
         }
-        break;
+        case 'session.failed':
+          // Handle failure
+          break;
+        case 'review.rejected':
+          if (event.data['status'] === 'awaiting_retake') {
+            // New photos needed, not a refusal: let the person verify again
+          } else {
+            // Refused by the reviewer: handle it like session.failed
+          }
+          break;
       }
-      case 'session.failed':
-        // Handle failure
-        break;
-      case 'review.rejected':
-        if (event.data['status'] === 'awaiting_retake') {
-          // New photos needed, not a refusal: let the person verify again
-        } else {
-          // Refused by the reviewer: handle it like session.failed
-        }
-        break;
-    }
 
-    return { received: true };
-  } catch {
-    return reply.status(400).send({ error: 'Invalid webhook' });
-  }
+      return { received: true };
+    } catch {
+      return reply.status(400).send({ error: 'Invalid webhook' });
+    }
+  });
 });
 
 fastify.listen({ port: 3000, host: '0.0.0.0' }, (err) => {

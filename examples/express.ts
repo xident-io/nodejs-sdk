@@ -48,8 +48,6 @@ function currentUserId(req: express.Request): string | null {
 
 // 1. Create a verification session.
 //    callback_url points to a GET route we own (NOT the webhook endpoint).
-app.use(express.json());
-
 app.post('/api/verify', async (req, res) => {
   const userId = currentUserId(req);
   if (!userId) {
@@ -135,7 +133,10 @@ app.get('/verify/callback', async (req, res) => {
 
 // ---------------------------------------------------------------------------
 // OPTIONAL: Webhooks — a separate server-to-server notification channel.
-// This is NOT the browser callback above. Use raw body for signature checks.
+// This is NOT the browser callback above. The signature covers the exact bytes
+// that Xident sent, so this route needs the raw body. Never put
+// app.use(express.json()) before it: that reads the body first, and every
+// signature check fails. Give express.json() to the routes that need it.
 // ---------------------------------------------------------------------------
 app.post('/webhooks/xident', express.raw({ type: 'application/json' }), (req, res) => {
   const signature = req.headers['x-xident-signature'] as string;
