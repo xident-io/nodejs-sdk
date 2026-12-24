@@ -113,9 +113,9 @@ describe('the webhook examples', () => {
   });
 
   // The old session of a person who starts again still sends session.expired.
-  it('the README says which events to ignore', () => {
+  it('the README says which session counts', () => {
     const text = readFileSync('README.md', 'utf8').replace(/\s+/g, ' ');
     expect(text).toContain('- `session.expired` comes when nobody decides in time, and also when the new photos never came.');
-    expect(text).toContain('Keep the token of the newest one, and ignore events of the older ones. Otherwise a late `session.expired` of the old session can take away the access that the new one gave.');
+    expect(text).toContain('A yes for any of them counts, also for an older one. An expired or canceled session never takes access away, and a fail does so only when it is about the newest session and came after the yes.');
   });
 });
