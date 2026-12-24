@@ -71,6 +71,24 @@ describe('the callback examples', () => {
   });
 });
 
+/** The token in the address can belong to somebody else, and a pass can be one at a lower age. */
+describe('the condition that lets a person in', () => {
+  const age = 'result.provesAge(REQUIRED_MIN_AGE)';
+  it.each([
+    ['README.md', `if (result.externalUserId === currentUser.id && ${age} && forThisWebsite) {\n  console.log('User verified!`],
+    ['README.md', `if (result.externalUserId === userId && ${age} && forThisWebsite) {\n    // mark userId as age-verified`],
+    ['examples/express.ts', `if (result.externalUserId === userId && ${age}) {\n      // e.g. mark \`userId\` age-verified`],
+    ['examples/fastify.ts', `if (result.externalUserId === userId && ${age}) {\n      // e.g. mark \`userId\` age-verified`],
+    ['examples/nextjs-app-router.ts', `if (result.externalUserId === userId && ${age}) {\n *     // mark \`userId\` age-verified`],
+    ['examples/basic.ts', `if (
+    result.externalUserId === SIGNED_IN_USER_ID &&
+    result.provesAge(REQUIRED_MIN_AGE, { allowTest: ALLOW_TEST_RESULTS })
+  ) {\n    console.log('User is age-verified!`],
+  ])('%s asks for the person and the age', (file, condition) => {
+    expect(readFileSync(file, 'utf8').split(condition)).toHaveLength(2);
+  });
+});
+
 /**
  * A reviewer's decision sends review.approved or review.rejected, and never also
  * session.success. A site that knows only session.success never lets the person
@@ -83,12 +101,23 @@ describe('the webhook examples', () => {
 
     const pass = /case 'session\.success':\s+case 'review\.approved': \{([\s\S]*?)break;/.exec(text);
     expect(pass, 'both events share one branch').not.toBeNull();
-    expect(pass![1]).toContain('result.provesAge(REQUIRED_MIN_AGE)');
-    expect(pass![1]).toContain('result.externalUserId');
+    // The whole condition and the only one: with "||" a pass that proves no age would open the door.
+    const website = file === 'README.md' ? ' && forThisWebsite' : '';
+    expect(pass![1].match(/\bif \(.*/g)).toEqual([`if (result.externalUserId && result.provesAge(REQUIRED_MIN_AGE)${website}) {`]);
+    if (website) {
+      expect(pass![1]).toContain('const forThisWebsite = result.websitePublicKey === null || result.websitePublicKey === OUR_PUBLIC_KEY;\n');
+    }
 
     // The event comes for a refusal and for new photos. Only the status tells.
     const no = /case 'review\.rejected':([\s\S]*?)break;/.exec(text);
     expect(no, 'review.rejected has a branch').not.toBeNull();
-    expect(no![1]).toContain("=== 'awaiting_retake'");
+    expect(no![1]).toMatch(/=== 'awaiting_retake'\) \{\n.*New photos needed.*\n\s*\} else \{\n.*Refused by /);
+  });
+
+  // The old session of a person who starts again still sends session.expired.
+  it('the README says which events to ignore', () => {
+    const text = readFileSync('README.md', 'utf8').replace(/\s+/g, ' ');
+    expect(text).toContain('- `session.expired` comes when nobody decides in time, and also when the new photos never came.');
+    expect(text).toContain('Keep the token of the newest one, and ignore events of the older ones. Otherwise a late `session.expired` of the old session can take away the access that the new one gave.');
   });
 });
