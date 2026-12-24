@@ -237,7 +237,7 @@ const OUR_PUBLIC_KEY = 'pk_live_your_public_key'; // your own website's public k
 app.get('/verify/callback', async (req, res) => {
   const userId = req.user?.id; // from YOUR login session, never from req.query
   if (!userId) return res.redirect('/login');
-  if (req.query.status === 'canceled') return res.redirect('/verify/canceled');
+  if (!req.query.token) return res.redirect('/verify/canceled'); // no check was started
 
   const result = await xident.verification.getResult(String(req.query.token)); // xtk_...
   const forThisWebsite = result.websitePublicKey === null || result.websitePublicKey === OUR_PUBLIC_KEY;
@@ -245,7 +245,9 @@ app.get('/verify/callback', async (req, res) => {
     // mark userId as age-verified in your database
     return res.redirect('/verified');
   }
-  return res.redirect('/failed');
+  // The status only picks the page. Read the result on "canceled" too: a
+  // reviewer may have passed the document after the person left.
+  return res.redirect(req.query.status === 'canceled' ? '/verify/canceled' : '/failed');
 });
 ```
 

@@ -84,12 +84,12 @@ fastify.get<{
   }
   const { status, token } = request.query;
 
-  if (status === 'canceled') {
-    return reply.redirect('/verify/canceled');
+  if (!token) {
+    return reply.redirect('/verify/canceled'); // no check was started
   }
 
   try {
-    const result = await xident.verification.getResult(token ?? ''); // xtk_ result token
+    const result = await xident.verification.getResult(token); // xtk_ result token
 
     // Grant access only when the result belongs to the signed-in user AND
     // proves the age this site requires (false for an ID-only result, and for
@@ -99,7 +99,9 @@ fastify.get<{
       request.log.info({ userId, bracket: result.ageBracket() }, 'user verified');
       return reply.redirect('/verified');
     }
-    return reply.redirect('/failed');
+    // The status only picks the page. The result is read on "canceled" too: a
+    // reviewer may have passed the document after the person left.
+    return reply.redirect(status === 'canceled' ? '/verify/canceled' : '/failed');
   } catch (err) {
     if (err instanceof NotFoundError) {
       return reply.status(404).send({ error: 'Result token not found' });

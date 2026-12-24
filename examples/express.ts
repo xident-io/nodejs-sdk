@@ -90,8 +90,8 @@ app.get('/verify/callback', async (req, res) => {
   const status = String(req.query['status'] ?? '');
   const token = String(req.query['token'] ?? ''); // xtk_ result token
 
-  if (status === 'canceled') {
-    return res.redirect('/verify/canceled');
+  if (!token) {
+    return res.redirect('/verify/canceled'); // no check was started
   }
 
   try {
@@ -107,7 +107,9 @@ app.get('/verify/callback', async (req, res) => {
       console.log('Verified user:', userId, 'bracket:', result.ageBracket());
       return res.redirect('/verified');
     }
-    return res.redirect('/failed');
+    // The status only picks the page. The result is read on "canceled" too: a
+    // reviewer may have passed the document after the person left.
+    return res.redirect(status === 'canceled' ? '/verify/canceled' : '/failed');
   } catch (err) {
     if (err instanceof NotFoundError) {
       return res.status(404).send('Result token not found');
