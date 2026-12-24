@@ -71,19 +71,17 @@ describe('the callback examples', () => {
   });
 });
 
-/** The token in the address can belong to somebody else, and a pass can be one at a lower age. */
+/**
+ * The token in the address can belong to somebody else, and a pass can be one at a
+ * lower age. run-examples.test.ts runs the others; these two cannot run.
+ */
 describe('the condition that lets a person in', () => {
   const age = 'result.provesAge(REQUIRED_MIN_AGE)';
   it.each([
     ['README.md', `if (result.externalUserId === currentUser.id && ${age} && forThisWebsite) {\n  console.log('User verified!`],
-    ['README.md', `if (result.externalUserId === userId && ${age} && forThisWebsite) {\n    // mark userId as age-verified`],
-    ['examples/express.ts', `if (result.externalUserId === userId && ${age}) {\n      // e.g. mark \`userId\` age-verified`],
-    ['examples/fastify.ts', `if (result.externalUserId === userId && ${age}) {\n      // e.g. mark \`userId\` age-verified`],
-    ['examples/nextjs-app-router.ts', `if (result.externalUserId === userId && ${age}) {\n *     // mark \`userId\` age-verified`],
-    ['examples/basic.ts', `if (
-    result.externalUserId === SIGNED_IN_USER_ID &&
-    result.provesAge(REQUIRED_MIN_AGE, { allowTest: ALLOW_TEST_RESULTS })
-  ) {\n    console.log('User is age-verified!`],
+    ['examples/basic.ts', `if (result.externalUserId !== SIGNED_IN_USER_ID) {
+    console.log('This result belongs to somebody else.');
+  } else if (result.provesAge(REQUIRED_MIN_AGE, { allowTest: ALLOW_TEST_RESULTS })) {\n    console.log('User is age-verified!`],
   ])('%s asks for the person and the age', (file, condition) => {
     expect(readFileSync(file, 'utf8').split(condition)).toHaveLength(2);
   });

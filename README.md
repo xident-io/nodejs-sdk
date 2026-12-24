@@ -10,6 +10,9 @@ Official Node.js SDK for [Xident](https://xident.io) age and identity verificati
 npm install @xident/node
 ```
 
+This README needs version 3.5.0 or later of this package: `PendingTenantReview`,
+`AwaitingRetake`, `Expired` and `Retaken` are new there.
+
 ## v2.0.0 — Breaking Changes
 
 `SessionResult` (the return value of `verification.getResult()`, and the
@@ -266,9 +269,21 @@ app.get('/verify/callback', async (req, res) => {
   if (!userId) return res.redirect('/login');
   if (!req.query.token) return res.redirect('/verify/canceled'); // no check was started
 
-  const result = await xident.verification.getResult(String(req.query.token)); // xtk_...
+  let result;
+  try {
+    result = await xident.verification.getResult(String(req.query.token)); // xtk_...
+  } catch (err) {
+    // Nobody knows yet how it ended, so say neither "failed" nor "under review".
+    console.error('Could not read the Xident result:', err);
+    return res.status(503).send('We cannot read your result right now. Please open this page again in a few minutes.');
+  }
+
+  // Ask first whose result it is: a review is not for a stranger either.
+  if (result.externalUserId !== userId) {
+    return res.status(403).send('This result belongs to somebody else.');
+  }
   const forThisWebsite = result.websitePublicKey === null || result.websitePublicKey === OUR_PUBLIC_KEY;
-  if (result.externalUserId === userId && result.provesAge(REQUIRED_MIN_AGE) && forThisWebsite) {
+  if (result.provesAge(REQUIRED_MIN_AGE) && forThisWebsite) {
     // mark userId as age-verified in your database
     return res.redirect('/verified');
   }

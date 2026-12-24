@@ -1,6 +1,8 @@
 /**
  * Basic Xident SDK usage — pure Node.js
  *
+ * This example needs version 3.5.0 or later of this package.
+ *
  * Run: npx tsx examples/basic.ts
  */
 import { Xident, XidentError, SessionStatus } from '@xident/node';
@@ -56,17 +58,16 @@ async function main() {
   console.log('Minimum age proven:', result.ageBracket());
   console.log('Method:', result.method());
 
-  // 3. Grant access only when the result belongs to the signed-in user AND
-  //    proves the age you require. Never use the user_id or status from the
+  // 4. Ask first whose result it is. Never use the user_id or status from the
   //    callback URL: anyone can edit a URL, and a token copied from somebody
-  //    else's callback is a real success, for somebody else.
-  if (
-    result.externalUserId === SIGNED_IN_USER_ID &&
-    result.provesAge(REQUIRED_MIN_AGE, { allowTest: ALLOW_TEST_RESULTS })
-  ) {
+  //    else's callback is a real success, for somebody else. Then grant access
+  //    only when the result proves the age you require.
+  if (result.externalUserId !== SIGNED_IN_USER_ID) {
+    console.log('This result belongs to somebody else.');
+  } else if (result.provesAge(REQUIRED_MIN_AGE, { allowTest: ALLOW_TEST_RESULTS })) {
     console.log('User is age-verified! Minimum age proven:', result.ageBracket());
   } else if (result.isVerified()) {
-    console.log('Verified, but not for this user or not for this age (for example an ID-only result).');
+    console.log('Verified, but not for this age (for example an ID-only result).');
   } else if (result.isFailed()) {
     console.log('Verification failed.');
   } else if (result.status === SessionStatus.PendingTenantReview) {
@@ -77,7 +78,7 @@ async function main() {
     console.log('Still waiting for user to complete verification.');
   }
 
-  // 4. Check if the session has ended
+  // 5. Check if the session has ended
   if (result.isTerminal()) {
     console.log('This session has ended.');
   }

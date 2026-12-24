@@ -1,6 +1,8 @@
 /**
  * Next.js App Router integration example
  *
+ * This example needs version 3.5.0 or later of this package.
+ *
  * Place this file at: app/api/xident/route.ts
  *
  * Environment variables needed:
@@ -87,7 +89,7 @@ export async function POST(req: NextRequest) {
  * in the URL are hints only: anyone can edit a URL.
  *
  * import { NextRequest, NextResponse } from 'next/server';
- * import { SessionStatus, Xident } from '@xident/node';
+ * import { SessionStatus, Xident, type SessionResult } from '@xident/node';
  *
  * const xident = new Xident(process.env.XIDENT_SECRET_KEY!);
  * const REQUIRED_MIN_AGE = 18; // the same server setting as in app/api/xident/route.ts
@@ -107,11 +109,26 @@ export async function POST(req: NextRequest) {
  *     return NextResponse.redirect(`${base}/verify/canceled`); // no check was started
  *   }
  *
- *   const result = await xident.verification.getResult(token);
- *   // Grant access only when the result belongs to the signed-in user AND
- *   // proves the age this site requires (false for an ID-only result, and
- *   // for a weaker 18+ result when you require 21).
- *   if (result.externalUserId === userId && result.provesAge(REQUIRED_MIN_AGE)) {
+ *   let result: SessionResult;
+ *   try {
+ *     result = await xident.verification.getResult(token);
+ *   } catch (err) {
+ *     // Nobody knows yet how it ended, so say neither "failed" nor "under review".
+ *     console.error('Could not read the Xident result:', err);
+ *     return new NextResponse(
+ *       'We cannot read your result right now. Please open this page again in a few minutes.',
+ *       { status: 503 },
+ *     );
+ *   }
+ *
+ *   // Ask first whose result it is: a token copied from somebody else's callback
+ *   // can be a real success, or a real review, for somebody else.
+ *   if (result.externalUserId !== userId) {
+ *     return new NextResponse('This result belongs to somebody else.', { status: 403 });
+ *   }
+ *   // Grant access only when it proves the age this site requires (false for an
+ *   // ID-only result, and for a weaker 18+ result when you require 21).
+ *   if (result.provesAge(REQUIRED_MIN_AGE)) {
  *     // mark `userId` age-verified in your database
  *     return NextResponse.redirect(`${base}/verified`);
  *   }

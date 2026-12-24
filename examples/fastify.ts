@@ -1,6 +1,8 @@
 /**
  * Fastify integration example
  *
+ * This example needs version 3.5.0 or later of this package.
+ *
  * Install: npm install fastify @xident/node
  * Run: npx tsx examples/fastify.ts
  *
@@ -16,8 +18,6 @@ import Fastify, { type FastifyRequest } from 'fastify';
 import {
   Xident,
   SessionResult,
-  XidentError,
-  NotFoundError,
   RateLimitError,
   SessionStatus,
   ValidationError,
@@ -90,39 +90,42 @@ fastify.get<{
     return reply.redirect('/verify/canceled'); // no check was started
   }
 
+  let result: SessionResult;
   try {
-    const result = await xident.verification.getResult(token); // xtk_ result token
-
-    // Grant access only when the result belongs to the signed-in user AND
-    // proves the age this site requires (false for an ID-only result, and for
-    // a weaker 18+ result when you require 21).
-    if (result.externalUserId === userId && result.provesAge(REQUIRED_MIN_AGE)) {
-      // e.g. mark `userId` age-verified in your database
-      request.log.info({ userId, bracket: result.ageBracket() }, 'user verified');
-      return reply.redirect('/verified');
-    }
-    // A person still checks the document. Do not start a new verification: the
-    // decision comes as the webhook review.approved or review.rejected.
-    if (result.status === SessionStatus.PendingTenantReview) {
-      return reply.redirect('/verify/under-review');
-    }
-    // The reviewer asked for new photos. That is not a refusal: let the person
-    // start a new verification.
-    if (result.status === SessionStatus.AwaitingRetake) {
-      return reply.redirect('/verify/again');
-    }
-    // The status only picks the page. The result is read on "canceled" too: a
-    // reviewer may have passed the document after the person left.
-    return reply.redirect(status === 'canceled' ? '/verify/canceled' : '/failed');
+    result = await xident.verification.getResult(token); // xtk_ result token
   } catch (err) {
-    if (err instanceof NotFoundError) {
-      return reply.status(404).send({ error: 'Result token not found' });
-    }
-    if (err instanceof XidentError) {
-      return reply.status(err.httpStatus || 500).send({ error: err.message });
-    }
-    throw err;
+    // Nobody knows yet how it ended, so say neither "failed" nor "under review".
+    request.log.error(err, 'could not read the Xident result');
+    return reply.status(503).send({
+      error: 'We cannot read your result right now. Please open this page again in a few minutes.',
+    });
   }
+
+  // Ask first whose result it is: a token copied from somebody else's callback
+  // can be a real success, or a real review, for somebody else.
+  if (result.externalUserId !== userId) {
+    return reply.status(403).send({ error: 'This result belongs to somebody else.' });
+  }
+  // Grant access only when it proves the age this site requires (false for an
+  // ID-only result, and for a weaker 18+ result when you require 21).
+  if (result.provesAge(REQUIRED_MIN_AGE)) {
+    // e.g. mark `userId` age-verified in your database
+    request.log.info({ userId, bracket: result.ageBracket() }, 'user verified');
+    return reply.redirect('/verified');
+  }
+  // A person still checks the document. Do not start a new verification: the
+  // decision comes as the webhook review.approved or review.rejected.
+  if (result.status === SessionStatus.PendingTenantReview) {
+    return reply.redirect('/verify/under-review');
+  }
+  // The reviewer asked for new photos. That is not a refusal: let the person
+  // start a new verification.
+  if (result.status === SessionStatus.AwaitingRetake) {
+    return reply.redirect('/verify/again');
+  }
+  // The status only picks the page. The result is read on "canceled" too: a
+  // reviewer may have passed the document after the person left.
+  return reply.redirect(status === 'canceled' ? '/verify/canceled' : '/failed');
 });
 
 // ---------------------------------------------------------------------------
