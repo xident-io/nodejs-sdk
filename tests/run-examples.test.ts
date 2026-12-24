@@ -279,6 +279,29 @@ describe.each(FILES)('the webhook of %s', (file) => {
   });
 });
 
+/** The only webhook sample that does something visible with a pass: it writes who is verified. */
+describe('the webhook of examples/express.ts', () => {
+  const said = async (type: string, data: object) => {
+    const text = JSON.stringify({ ...EVENT, type, data });
+    expect(await start('examples/express.ts').webhook(text, signature(text))).toMatchObject({ status: 200 });
+    return vi.mocked(console.log).mock.calls.filter(([words]) => /verified/i.test(String(words)));
+  };
+
+  it.each(['session.success', 'review.approved'])('says who is verified on %s', async (type) => {
+    expect(await said(type, result('success'))).toEqual([['User age-verified:', 'user-1']]);
+  });
+
+  // Signed and a success, and still no proof that this person has the age.
+  it.each([
+    ['at a lower age', result('success', {}, 15)],
+    ['without an age, as an ID check gives it', result('success', { checks: {} })],
+    ['of a test key', result('success', { test: true })],
+    ['of nobody', result('success', { external_user_id: undefined })],
+  ])('says nothing about a pass %s', async (_name, data) => {
+    for (const type of ['session.success', 'review.approved']) expect(await said(type, data)).toEqual([]);
+  });
+});
+
 it('the other routes of examples/fastify.ts still get parsed JSON', async () => {
   expect(await start('examples/fastify.ts').webhook('{"a":1}', {}, '/api/verify')).toMatchObject({ status: 401, parsed: { a: 1 } });
 });
