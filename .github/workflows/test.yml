@@ -35,3 +35,14 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      # package.json promises Node 18, and the type check above accepts what
+      # Node 22 has. So the built package runs once on Node 18. Nothing is
+      # installed there: the package has no dependencies.
+      - name: Set up the oldest Node that the package supports
+        uses: actions/setup-node@v4
+        with:
+          node-version: "18"
+
+      - name: Run the built package on it
+        run: node .github/scripts/smoke-dist.mjs 18

@@ -38,6 +38,7 @@ async function main() {
 
   // 2. When the widget finishes it redirects the browser BACK to callback_url
   //    with query params: ?status=success|failed|canceled&token=xtk_...&user_id=...
+  //    (and xident_review=pending while a person still checks the document).
   //    In your callback GET handler you'd read them from the request, e.g.:
   //
   //      const { status, token } = req.query;
@@ -68,6 +69,8 @@ async function main() {
     console.log('Verified, but not for this user or not for this age (for example an ID-only result).');
   } else if (result.isFailed()) {
     console.log('Verification failed.');
+  } else if (result.status === SessionStatus.PendingTenantReview) {
+    console.log('A person still checks the document. The decision comes to this same token.');
   } else if (result.isPending()) {
     console.log('Still waiting for user to complete verification.');
   }

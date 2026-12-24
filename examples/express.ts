@@ -20,6 +20,7 @@ import {
   AuthenticationError,
   NotFoundError,
   RateLimitError,
+  SessionStatus,
   ValidationError,
 } from '@xident/node';
 
@@ -80,6 +81,7 @@ app.post('/api/verify', async (req, res) => {
 
 // 3. Callback route — the widget redirects the BROWSER here (a GET, not a
 //    webhook) with ?status=success|failed|canceled&token=xtk_...&user_id=...
+//    (and xident_review=pending while a person still checks the document).
 //    Read the xtk_ result token and re-verify it server-side. The status and
 //    user_id in the URL are hints only: anyone can edit a URL.
 app.get('/verify/callback', async (req, res) => {
@@ -106,6 +108,11 @@ app.get('/verify/callback', async (req, res) => {
       // e.g. mark `userId` age-verified in your database
       console.log('Verified user:', userId, 'bracket:', result.ageBracket());
       return res.redirect('/verified');
+    }
+    // A person still checks the document. Do not start a new check: the
+    // decision comes to this same token, and as a webhook.
+    if (result.status === SessionStatus.PendingTenantReview) {
+      return res.redirect('/verify/under-review');
     }
     // The status only picks the page. The result is read on "canceled" too: a
     // reviewer may have passed the document after the person left.

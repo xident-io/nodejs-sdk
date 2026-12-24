@@ -82,11 +82,12 @@ export async function POST(req: NextRequest) {
  *
  * The widget redirects the BROWSER here (a GET, not a webhook) with query
  * params: ?status=success|failed|canceled&token=xtk_...&user_id=...
+ * (and xident_review=pending while a person still checks the document).
  * Read the xtk_ RESULT token and verify it server-side. The status and user_id
  * in the URL are hints only: anyone can edit a URL.
  *
  * import { NextRequest, NextResponse } from 'next/server';
- * import { Xident } from '@xident/node';
+ * import { SessionStatus, Xident } from '@xident/node';
  *
  * const xident = new Xident(process.env.XIDENT_SECRET_KEY!);
  * const REQUIRED_MIN_AGE = 18; // the same server setting as in app/api/xident/route.ts
@@ -113,6 +114,11 @@ export async function POST(req: NextRequest) {
  *   if (result.externalUserId === userId && result.provesAge(REQUIRED_MIN_AGE)) {
  *     // mark `userId` age-verified in your database
  *     return NextResponse.redirect(`${base}/verified`);
+ *   }
+ *   // A person still checks the document. Do not start a new check: the
+ *   // decision comes to this same token, and as a webhook.
+ *   if (result.status === SessionStatus.PendingTenantReview) {
+ *     return NextResponse.redirect(`${base}/verify/under-review`);
  *   }
  *   // The status only picks the page. The result is read on "canceled" too: a
  *   // reviewer may have passed the document after the person left.

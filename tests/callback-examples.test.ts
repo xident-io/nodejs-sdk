@@ -27,4 +27,19 @@ describe('the callback examples', () => {
     expect(canceled, 'a person who left gets a page of their own').toBeGreaterThan(-1);
     expect(read).toBeLessThan(canceled);
   });
+
+  /** The result says it, not the address: anyone can edit an address. */
+  it.each(Object.entries(examples))('%s shows "under review" when the result says so', (file, start) => {
+    const text = readFileSync(file, 'utf8');
+    const route = text.slice(text.indexOf(start));
+
+    const review = route.indexOf('result.status === SessionStatus.PendingTenantReview');
+    expect(review, 'the result is asked').toBeGreaterThan(route.indexOf('getResult('));
+    expect(review).toBeLessThan(route.indexOf("=== 'canceled'"));
+    expect(route.slice(review, review + 160)).toContain('/verify/under-review');
+  });
+
+  it.each(['README.md', ...Object.keys(examples).slice(1), 'examples/basic.ts'])('%s names the hint of the address', (file) => {
+    expect(readFileSync(file, 'utf8')).toContain('xident_review=pending');
+  });
 });

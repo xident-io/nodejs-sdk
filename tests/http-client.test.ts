@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { HttpClient } from '../src/http-client.js';
 import { XidentConfig } from '../src/config.js';
 import {
@@ -23,6 +23,51 @@ function createClient(
 }
 
 describe('HttpClient', () => {
+  describe('what it uses without a test transport', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    });
+
+    it('sends the request with the fetch of the platform', async () => {
+      // Called with globalThis as `this`: some platforms refuse a fetch that
+      // was taken off its object ("Illegal invocation").
+      let self: unknown = 'not called';
+      const fetch = vi.fn(function (this: unknown, _url: string, _init: RequestInit) {
+        self = this;
+        return Promise.resolve(new Response(JSON.stringify({ success: true, data: { ok: 1 } }), { status: 200 }));
+      });
+      vi.stubGlobal('fetch', fetch);
+      const client = new HttpClient(new XidentConfig('sk_test_abc123', { baseUrl: 'https://api.xident.io' }));
+
+      const answer = await client.get('/test');
+
+      expect(answer.data).toEqual({ ok: 1 });
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(fetch.mock.calls[0]?.[0]).toBe('https://api.xident.io/verify/v1/test');
+      expect(self).toBe(globalThis);
+    });
+
+    it('waits 1, 2 and 4 seconds between its tries, plus up to 200 ms', async () => {
+      vi.useFakeTimers();
+      vi.spyOn(Math, 'random').mockReturnValue(0.5); // the middle: 100 ms
+      const at: number[] = [];
+      const started = Date.now();
+      const transport = async () => {
+        at.push(Date.now() - started);
+        return new Response('{}', { status: 503 });
+      };
+      const config = new XidentConfig('sk_test_abc123', { baseUrl: 'https://api.xident.io', maxRetries: 3 });
+      const refused = expect(new HttpClient(config, transport).get('/test')).rejects.toThrow(ServerError);
+
+      await vi.runAllTimersAsync();
+      await refused;
+
+      expect(at).toEqual([0, 1100, 3200, 7300]);
+    });
+  });
+
   describe('request headers', () => {
     it('should send X-API-Key header', async () => {
       const mock = new MockTransport();

@@ -40,6 +40,28 @@ export const SessionStatus = {
   Failed: 'failed',
   Canceled: 'canceled',
   Claimed: 'claimed',
+
+  /** The session ran out of time before it finished. Terminal. */
+  Expired: 'expired',
+
+  /**
+   * A document waits for a person's review. Not terminal: the decision turns
+   * it into `Success` or `Failed`, or into `AwaitingRetake`. Show the visitor
+   * "under review", and do not start a new session.
+   */
+  PendingTenantReview: 'pending_tenant_review',
+
+  /**
+   * The reviewer asked the person to try again. Not terminal: a new session
+   * (the retake) is created, and this one becomes `Retaken`.
+   */
+  AwaitingRetake: 'awaiting_retake',
+
+  /**
+   * A retake replaced this session. Terminal: read the result of the new
+   * session instead.
+   */
+  Retaken: 'retaken',
 } as const;
 
 export type SessionStatus = (typeof SessionStatus)[keyof typeof SessionStatus];
@@ -72,6 +94,8 @@ const TERMINAL_STATUSES: ReadonlySet<SessionStatus> = new Set([
   SessionStatus.Failed,
   SessionStatus.Canceled,
   SessionStatus.Claimed,
+  SessionStatus.Expired,
+  SessionStatus.Retaken,
 ]);
 
 /** Check if a status is terminal (no more changes possible). */

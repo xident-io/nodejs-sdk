@@ -47,6 +47,26 @@ This SDK still tolerates payloads from a deployment predating this change —
 `fromObject()` never throws on a missing `checks` object, it falls back to an
 all-`performed: false` zero value.
 
+## Four more words in `result.status`
+
+`result.status` can now be `pending_tenant_review`, `awaiting_retake`,
+`expired` or `retaken`. The API already sent these words; earlier versions of
+this SDK turned each of them into `pending`.
+
+| Word | What it means | `isPending()` | `isTerminal()` |
+|---|---|---|---|
+| `pending_tenant_review` | a person checks the document | `true`, as before | `false` |
+| `awaiting_retake` | the reviewer asked the visitor to try again | `true`, as before | `false` |
+| `expired` | the session ran out of time | **`false`**, was `true` | **`true`**, was `false` |
+| `retaken` | a retake replaced this session: read the new one | **`false`**, was `true` | **`true`**, was `false` |
+
+- Code that waits while `isPending()` is true now stops for a session that is
+  over. Before, it waited for ever.
+- Code that compares `result.status === 'pending'` no longer matches these four.
+  Use `isPending()`.
+- A TypeScript `switch` that must name every word asks for the four new ones.
+- A word that this SDK does not know still reads as `pending`.
+
 ## The age-gate release of the API
 
 From this API release, `POST /verify/v1/init` is stricter, and this SDK
@@ -110,6 +130,7 @@ console.log('Redirect user to:', init.verifyUrl);
 
 // 2. The widget redirects the browser BACK to your callback_url with query
 //    params: ?status=success|failed|canceled&token=xtk_...&user_id=...
+//    (and xident_review=pending while a person still checks the document).
 //    In that GET route, read the xtk_ RESULT token and verify it server-side:
 const result = await xident.verification.getResult(resultTokenFromQuery); // xtk_...
 
@@ -189,6 +210,9 @@ parameters** (a plain GET redirect — this is NOT the webhook):
 | `status` | `success` \| `failed` \| `canceled` |
 | `token` | the `xtk_…` **result token** (different from the `xit_` init token) |
 | `user_id` | the `user_id` you sent at init |
+| `xident_review` | `pending`, only when the visitor left while a person still checks the document (then `status` is `canceled`) |
+
+Ignore a parameter that you do not know: a later release can add one.
 
 Read the `token` and verify it server-side. Treat the `status` and `user_id`
 params as hints only: anyone can edit a URL, and `getResult()` is the source
@@ -230,6 +254,8 @@ of truth. Grant access only when all of these hold:
   `result.provesAge(age, { allowTest: true })`; production code never does.
 
 ```typescript
+import { SessionStatus } from '@xident/node';
+
 // Express: GET route registered at your callback_url
 const REQUIRED_MIN_AGE = 18; // your own setting, the same value you send at init
 const OUR_PUBLIC_KEY = 'pk_live_your_public_key'; // your own website's public key
@@ -244,6 +270,11 @@ app.get('/verify/callback', async (req, res) => {
   if (result.externalUserId === userId && result.provesAge(REQUIRED_MIN_AGE) && forThisWebsite) {
     // mark userId as age-verified in your database
     return res.redirect('/verified');
+  }
+  // A person still checks the document. Do not start a new check: the decision
+  // comes to this same token, and as a webhook.
+  if (result.status === SessionStatus.PendingTenantReview) {
+    return res.redirect('/verify/under-review');
   }
   // The status only picks the page. Read the result on "canceled" too: a
   // reviewer may have passed the document after the person left.
@@ -263,8 +294,8 @@ const result = await xident.verification.getResult(resultToken); // xtk_...
 result.token             // the xtk_ result token
 result.isVerified()      // true if verification succeeded
 result.isFailed()        // true if verification failed
-result.isPending()       // true if still in progress
-result.isTerminal()      // true if no more changes possible
+result.isPending()       // true while there is no outcome: also during a review, and while a retake is awaited
+result.isTerminal()      // true if no more changes possible: also for "expired" and "retaken"
 result.provesAge(18)     // verified AND not a test-key result AND checks.age.gate >= 18 (false for an id_verification, which has no gate)
 result.test              // true for a test-key result: it settled with no real check and proves nothing
 result.ageBracket()      // the minimum age proven: checks.age.gate of a passed session (for example 19), else null (always null for an id_verification)
@@ -280,7 +311,8 @@ result.checks.dataMatch  // { performed, passed, fields } or null unless you sen
 result.createdAt         // RFC 3339
 result.completedAt       // RFC 3339, or null while not yet terminal
 result.expiresAt         // RFC 3339, or null
-result.status            // "pending" | "in_progress" | "success" | "failed" | "canceled" | "claimed"
+result.status            // "pending" | "in_progress" | "pending_tenant_review" | "awaiting_retake"
+                         // | "success" | "failed" | "canceled" | "claimed" | "expired" | "retaken"
 ```
 
 ### Data match
