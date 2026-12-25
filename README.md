@@ -10,6 +10,9 @@ Official Node.js SDK for [Xident](https://xident.io) age and identity verificati
 npm install @xident/node
 ```
 
+This README needs version 3.5.0 or later of this package: `PendingTenantReview`,
+`AwaitingRetake`, `Expired` and `Retaken` are new there.
+
 ## v2.0.0 — Breaking Changes
 
 `SessionResult` (the return value of `verification.getResult()`, and the
@@ -46,6 +49,27 @@ docs/examples, which still showed the retired `verification.completed` /
 This SDK still tolerates payloads from a deployment predating this change —
 `fromObject()` never throws on a missing `checks` object, it falls back to an
 all-`performed: false` zero value.
+
+## Four more words in `result.status`
+
+From 3.5.0, `result.status` can be `pending_tenant_review`, `awaiting_retake`,
+`expired` or `retaken`. The API already sent these words; up to 3.4.0 this SDK
+turned each of them into `pending`.
+
+| Word | What it means | `isPending()` | `isTerminal()` |
+|---|---|---|---|
+| `pending_tenant_review` | a person checks the document | `true`, as before | `false` |
+| `awaiting_retake` | the reviewer asked for new photos. Not a refusal: if the person has left the page, start a new verification | `true`, as before | `false` |
+| `expired` | the session ran out of time | **`false`**, was `true` | **`true`**, was `false` |
+| `retaken` | the person tried again, and a new session replaced this one. Not a refusal: the new token comes with the next callback or webhook, matched by `external_user_id` | **`false`**, was `true` | **`true`**, was `false` |
+
+- Code that waits while `isPending()` is true now stops for a session that is
+  over. Before, it waited for ever.
+- Code that compares `result.status === 'pending'` no longer matches these four.
+  Use `isPending()`.
+- A TypeScript `switch` that must name every word asks for the four new ones.
+- A word that this SDK does not know still reads as `pending`. (The Go package
+  differs: it passes such a word on, and there both helpers are false.)
 
 ## The age-gate release of the API
 
@@ -110,6 +134,7 @@ console.log('Redirect user to:', init.verifyUrl);
 
 // 2. The widget redirects the browser BACK to your callback_url with query
 //    params: ?status=success|failed|canceled&token=xtk_...&user_id=...
+//    (and xident_review=pending while a person still checks the document).
 //    In that GET route, read the xtk_ RESULT token and verify it server-side:
 const result = await xident.verification.getResult(resultTokenFromQuery); // xtk_...
 
@@ -189,6 +214,9 @@ parameters** (a plain GET redirect — this is NOT the webhook):
 | `status` | `success` \| `failed` \| `canceled` |
 | `token` | the `xtk_…` **result token** (different from the `xit_` init token) |
 | `user_id` | the `user_id` you sent at init |
+| `xident_review` | `pending`, only when the visitor left while a person still checks the document (then `status` is `canceled`) |
+
+Ignore a parameter that you do not know: a later release can add one.
 
 Read the `token` and verify it server-side. Treat the `status` and `user_id`
 params as hints only: anyone can edit a URL, and `getResult()` is the source
@@ -230,6 +258,8 @@ of truth. Grant access only when all of these hold:
   `result.provesAge(age, { allowTest: true })`; production code never does.
 
 ```typescript
+import { SessionStatus } from '@xident/node';
+
 // Express: GET route registered at your callback_url
 const REQUIRED_MIN_AGE = 18; // your own setting, the same value you send at init
 const OUR_PUBLIC_KEY = 'pk_live_your_public_key'; // your own website's public key
@@ -239,11 +269,33 @@ app.get('/verify/callback', async (req, res) => {
   if (!userId) return res.redirect('/login');
   if (!req.query.token) return res.redirect('/verify/canceled'); // no check was started
 
-  const result = await xident.verification.getResult(String(req.query.token)); // xtk_...
+  let result;
+  try {
+    result = await xident.verification.getResult(String(req.query.token)); // xtk_...
+  } catch (err) {
+    // Nobody knows yet how it ended, so say neither "failed" nor "under review".
+    console.error('Could not read the Xident result:', err);
+    return res.status(503).send('We cannot read your result right now. Please open this page again in a few minutes.');
+  }
+
+  // Ask first whose result it is: a review is not for a stranger either.
+  if (result.externalUserId !== userId) {
+    return res.status(403).send('This result belongs to somebody else.');
+  }
   const forThisWebsite = result.websitePublicKey === null || result.websitePublicKey === OUR_PUBLIC_KEY;
-  if (result.externalUserId === userId && result.provesAge(REQUIRED_MIN_AGE) && forThisWebsite) {
+  if (result.provesAge(REQUIRED_MIN_AGE) && forThisWebsite) {
     // mark userId as age-verified in your database
     return res.redirect('/verified');
+  }
+  // A person still checks the document. Do not start a new verification: the
+  // decision comes as the webhook review.approved or review.rejected.
+  if (result.status === SessionStatus.PendingTenantReview) {
+    return res.redirect('/verify/under-review');
+  }
+  // The reviewer asked for new photos. That is not a refusal: let the person
+  // start a new verification.
+  if (result.status === SessionStatus.AwaitingRetake) {
+    return res.redirect('/verify/again');
   }
   // The status only picks the page. Read the result on "canceled" too: a
   // reviewer may have passed the document after the person left.
@@ -263,8 +315,9 @@ const result = await xident.verification.getResult(resultToken); // xtk_...
 result.token             // the xtk_ result token
 result.isVerified()      // true if verification succeeded
 result.isFailed()        // true if verification failed
-result.isPending()       // true if still in progress
-result.isTerminal()      // true if no more changes possible
+result.isPending()       // true while there is no outcome: also during a review, and while a retake is awaited
+result.isTerminal()      // true when the session has ended: also for "expired" and "retaken". A "failed" one can still
+                         // change, for example to "retaken" when the person tries again on the page
 result.provesAge(18)     // verified AND not a test-key result AND checks.age.gate >= 18 (false for an id_verification, which has no gate)
 result.test              // true for a test-key result: it settled with no real check and proves nothing
 result.ageBracket()      // the minimum age proven: checks.age.gate of a passed session (for example 19), else null (always null for an id_verification)
@@ -280,7 +333,9 @@ result.checks.dataMatch  // { performed, passed, fields } or null unless you sen
 result.createdAt         // RFC 3339
 result.completedAt       // RFC 3339, or null while not yet terminal
 result.expiresAt         // RFC 3339, or null
-result.status            // "pending" | "in_progress" | "success" | "failed" | "canceled" | "claimed"
+result.status            // "pending" | "in_progress" | "pending_tenant_review" | "awaiting_retake"
+                         // | "success" | "failed" | "canceled" | "expired" | "retaken"
+                         // ("claimed" is in the type too, but the API reports it as "success")
 ```
 
 ### Data match
@@ -321,13 +376,29 @@ Webhooks are a **separate**, server-to-server channel from the browser
 callback above. Use them for out-of-band notifications; the browser callback +
 `getResult()` remains the primary flow.
 
+**A reviewer's decision sends `review.approved` or `review.rejected`, and never
+also `session.success` or `session.failed`.** Subscribe to both, or a person
+whom a reviewer passed never gets in.
+
+- `review.approved`: `event.data` is the same result as for `session.success`.
+  Do the same checks on it.
+- `review.rejected` comes for a refusal and for new photos. Read
+  `event.data.status`: `failed` is a refusal, `awaiting_retake` is not. If the
+  person has left the page, start a new verification.
+- Find the person with `data.external_user_id`, or the session with `data.token`.
+- `session.expired` comes when nobody decides in time, and also when the new
+  photos never came.
+- A person can have more than one session. A yes for any of them counts, also for
+  an older one. An expired or canceled session never takes access away, and a
+  fail does so only when it is about the newest session and came after the yes.
 
 Verify webhook signatures using HMAC-SHA256 with constant-time comparison.
 
 ```typescript
 import { SessionResult } from '@xident/node';
 
-// Express.js example — use raw body!
+// Express.js example: use the raw body. Never put app.use(express.json()) before
+// this route: it reads the body first, and every signature check fails.
 app.post('/webhooks/xident', express.raw({ type: 'application/json' }), (req, res) => {
   try {
     const event = xident.webhooks.constructEvent(
@@ -337,7 +408,8 @@ app.post('/webhooks/xident', express.raw({ type: 'application/json' }), (req, re
     );
 
     switch (event.type) {
-      case 'session.success': {
+      case 'session.success':
+      case 'review.approved': { // a reviewer's pass: no session.success follows
         // The webhook is signed, so its data can be trusted. Still check the
         // user, the age and the website, as on the callback.
         const result = SessionResult.fromObject(event.data);
@@ -349,6 +421,13 @@ app.post('/webhooks/xident', express.raw({ type: 'application/json' }), (req, re
       }
       case 'session.failed':
         // Handle failure
+        break;
+      case 'review.rejected':
+        if (event.data.status === 'awaiting_retake') {
+          // New photos needed, not a refusal: let the person verify again
+        } else {
+          // Refused by the reviewer: handle it like session.failed
+        }
         break;
       case 'session.canceled':
         // Handle cancellation

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { SessionStatus, isTerminalStatus, normalizeStatus } from '../src/enums.js';
+import { SessionResult } from '../src/responses/session-result.js';
 
 /**
  * The API renamed the pass verdict from "completed" to "success" and dropped
@@ -86,7 +87,49 @@ describe('status vocabulary', () => {
     expect(normalizeStatus('nope')).toBeNull();
   });
 
-  it('treats success as terminal', () => {
-    expect(isTerminalStatus(SessionStatus.Success)).toBe(true);
+  /**
+   * Every word that this package knows, and what the two helpers say to it. The
+   * API sends all of them but `claimed`, which it reports as `success`. The
+   * four words of the review came later: until then they all read as
+   * `pending`, so a site could not tell "a person is checking the document"
+   * from "the visitor is not done yet", and waited for ever on a session that
+   * was over.
+   */
+  it.each([
+    ['pending', SessionStatus.Pending, 'waits'],
+    ['in_progress', SessionStatus.InProgress, 'waits'],
+    ['pending_tenant_review', SessionStatus.PendingTenantReview, 'waits'],
+    ['awaiting_retake', SessionStatus.AwaitingRetake, 'waits'],
+    ['success', SessionStatus.Success, 'over'],
+    ['failed', SessionStatus.Failed, 'over'],
+    ['canceled', SessionStatus.Canceled, 'over'],
+    ['claimed', SessionStatus.Claimed, 'over'],
+    ['expired', SessionStatus.Expired, 'over'],
+    ['retaken', SessionStatus.Retaken, 'over'],
+  ])('keeps the word %s of a result', (word, member, is) => {
+    const result = SessionResult.fromObject({ status: word });
+
+    expect(result.status).toBe(word);
+    expect(member).toBe(word);
+    expect(result.isPending()).toBe(is === 'waits');
+    expect(result.isTerminal()).toBe(is === 'over');
+    expect(isTerminalStatus(member)).toBe(is === 'over');
+    // None of the new words is a pass or a refusal.
+    expect(result.isVerified()).toBe(word === 'success');
+    expect(result.isFailed()).toBe(word === 'failed');
+  });
+
+  it('has no word that the table above does not name', () => {
+    expect([...new Set(Object.values(SessionStatus))].sort()).toEqual(
+      ['awaiting_retake', 'canceled', 'claimed', 'expired', 'failed', 'in_progress', 'pending', 'pending_tenant_review', 'retaken', 'success'],
+    );
+  });
+
+  it('reads a word that it does not know as pending', () => {
+    const result = SessionResult.fromObject({ status: 'a_word_of_next_year' });
+
+    expect(result.status).toBe(SessionStatus.Pending);
+    expect(result.isPending()).toBe(true);
+    expect(result.isTerminal()).toBe(false);
   });
 });

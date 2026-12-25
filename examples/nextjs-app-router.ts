@@ -1,6 +1,8 @@
 /**
  * Next.js App Router integration example
  *
+ * This example needs version 3.5.0 or later of this package.
+ *
  * Place this file at: app/api/xident/route.ts
  *
  * Environment variables needed:
@@ -82,11 +84,12 @@ export async function POST(req: NextRequest) {
  *
  * The widget redirects the BROWSER here (a GET, not a webhook) with query
  * params: ?status=success|failed|canceled&token=xtk_...&user_id=...
+ * (and xident_review=pending while a person still checks the document).
  * Read the xtk_ RESULT token and verify it server-side. The status and user_id
  * in the URL are hints only: anyone can edit a URL.
  *
  * import { NextRequest, NextResponse } from 'next/server';
- * import { Xident } from '@xident/node';
+ * import { SessionStatus, Xident, type SessionResult } from '@xident/node';
  *
  * const xident = new Xident(process.env.XIDENT_SECRET_KEY!);
  * const REQUIRED_MIN_AGE = 18; // the same server setting as in app/api/xident/route.ts
@@ -106,13 +109,38 @@ export async function POST(req: NextRequest) {
  *     return NextResponse.redirect(`${base}/verify/canceled`); // no check was started
  *   }
  *
- *   const result = await xident.verification.getResult(token);
- *   // Grant access only when the result belongs to the signed-in user AND
- *   // proves the age this site requires (false for an ID-only result, and
- *   // for a weaker 18+ result when you require 21).
- *   if (result.externalUserId === userId && result.provesAge(REQUIRED_MIN_AGE)) {
+ *   let result: SessionResult;
+ *   try {
+ *     result = await xident.verification.getResult(token);
+ *   } catch (err) {
+ *     // Nobody knows yet how it ended, so say neither "failed" nor "under review".
+ *     console.error('Could not read the Xident result:', err);
+ *     return new NextResponse(
+ *       'We cannot read your result right now. Please open this page again in a few minutes.',
+ *       { status: 503 },
+ *     );
+ *   }
+ *
+ *   // Ask first whose result it is: a token copied from somebody else's callback
+ *   // can be a real success, or a real review, for somebody else.
+ *   if (result.externalUserId !== userId) {
+ *     return new NextResponse('This result belongs to somebody else.', { status: 403 });
+ *   }
+ *   // Grant access only when it proves the age this site requires (false for an
+ *   // ID-only result, and for a weaker 18+ result when you require 21).
+ *   if (result.provesAge(REQUIRED_MIN_AGE)) {
  *     // mark `userId` age-verified in your database
  *     return NextResponse.redirect(`${base}/verified`);
+ *   }
+ *   // A person still checks the document. Do not start a new verification: the
+ *   // decision comes as the webhook review.approved or review.rejected.
+ *   if (result.status === SessionStatus.PendingTenantReview) {
+ *     return NextResponse.redirect(`${base}/verify/under-review`);
+ *   }
+ *   // The reviewer asked for new photos. That is not a refusal: let the person
+ *   // start a new verification.
+ *   if (result.status === SessionStatus.AwaitingRetake) {
+ *     return NextResponse.redirect(`${base}/verify/again`);
  *   }
  *   // The status only picks the page. The result is read on "canceled" too: a
  *   // reviewer may have passed the document after the person left.
@@ -139,7 +167,8 @@ export async function POST(req: NextRequest) {
  *     );
  *
  *     switch (event.type) {
- *       case 'session.success': {
+ *       case 'session.success':
+ *       case 'review.approved': { // a reviewer's pass: no session.success follows
  *         // Signed by Xident, so its data can be trusted. Check the age
  *         // anyway: a success for an ID verification proves no age.
  *         const result = SessionResult.fromObject(event.data);
@@ -150,6 +179,13 @@ export async function POST(req: NextRequest) {
  *       }
  *       case 'session.failed':
  *         // Handle failure
+ *         break;
+ *       case 'review.rejected':
+ *         if (event.data['status'] === 'awaiting_retake') {
+ *           // New photos needed, not a refusal: let the person verify again
+ *         } else {
+ *           // Refused by the reviewer: handle it like session.failed
+ *         }
  *         break;
  *     }
  *

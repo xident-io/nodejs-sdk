@@ -3,7 +3,10 @@ import { ValidationError } from '../errors/index.js';
 
 /** Parsed webhook event. */
 export interface WebhookEvent {
-  /** Event type (e.g. "session.success", "session.failed", "session.canceled"). */
+  /**
+   * Event type (e.g. "session.success", "session.failed", "session.canceled").
+   * A reviewer's decision sends only "review.approved" or "review.rejected".
+   */
   type: string;
   /** Event payload data. */
   data: Record<string, unknown>;

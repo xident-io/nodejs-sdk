@@ -14,7 +14,7 @@ export interface BlacklistAddBySessionParams {
   /**
    * Token of one of YOUR terminal DOCUMENT verification sessions (max 100
    * chars). Works for as long as your data retention setting keeps the
-   * session's face embedding (0, 30, 90, 180 or 365 days, default 365,
+   * session's face embedding (0, 30, 90, 180 or 365 days, default 0,
    * set in the dashboard); after that it is permanently deleted. The
    * period is fixed when the embedding is stored: raising the setting
    * later does not extend an older session, and lowering it deletes older
